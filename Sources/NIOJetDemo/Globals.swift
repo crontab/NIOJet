@@ -19,7 +19,8 @@ final class Globals: HTTPServerGlobals {
     let maxHTTPBody: Int
 
     // Demo project-sepcific globals
-    let dbPool: EventLoopGroupConnectionPool<MySQLConnectionSource>
+    // AsyncKit's pool guards its state with a lock but isn't marked Sendable
+    nonisolated(unsafe) let dbPool: EventLoopGroupConnectionPool<MySQLConnectionSource>
 
 
     init(path: String) throws {

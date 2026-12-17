@@ -10,7 +10,7 @@ import NIOJet
 import MySQLNIOEx
 
 
-extension HTTPHandler<Globals> {
+extension HTTPRequest<Globals> {
 
     // Convenience shortcut for request handlers
     func withDBConnection<Result>(_ closure: @escaping (MySQLConnectionSource.Connection) async throws -> Result) async throws -> Result {

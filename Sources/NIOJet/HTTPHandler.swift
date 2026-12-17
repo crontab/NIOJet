@@ -10,32 +10,16 @@ import NIO
 import NIOHTTP1
 
 
-public final class HTTPHandler<Globals: HTTPServerGlobals>: ChannelInboundHandler {
+final class HTTPHandler<Globals: HTTPServerGlobals>: ChannelInboundHandler {
 
-    public let globals: Globals
-    public var eventLoop: EventLoop
-
-    public private(set) var requestHead: HTTPRequestHead?
-    public private(set) var requestData: ByteBuffer?
-    public private(set) var requestPath: String = "" // URI, path only
-
-    // Utilities
-    public func queryItem(_ key: String) -> String { queryItems[key] ?? "" }
-    public func queryItem(_ key: String, `default`: Int) -> Int { queryItems[key].flatMap { Int($0) } ?? `default` }
-
-    public func match(_ i: Int) -> Substring { matchGroups.indices.contains(i) ? matchGroups[i] : "" } // regex match groups in the URI
-    public func matchInt64(_ i: Int) -> Int64 { Int64(match(i)) ?? 0 }
-
-    public func requestHeader(_ name: String) -> String? { requestHead?.headers.first(name: name) }
-
-
-    // MARK: - internal & private
-
-    public typealias InboundIn = HTTPServerRequestPart
-    public typealias OutboundOut = HTTPServerResponsePart
+    typealias InboundIn = HTTPServerRequestPart
+    typealias OutboundOut = HTTPServerResponsePart
 
     private let router: HTTPRouter<Globals>
-    private lazy var queryItems: [String: String] = [:]
+    private let globals: Globals
+    private var requestHead: HTTPRequestHead?
+    private var requestData: ByteBuffer?
+    private var requestPath: String = ""
     private var matchGroups: [Substring] = []
     private var responseHTTPVersion: HTTPVersion { requestHead?.version ?? .init(major: 1, minor: 1) }
     private var headersSent: Bool = false
@@ -43,14 +27,13 @@ public final class HTTPHandler<Globals: HTTPServerGlobals>: ChannelInboundHandle
     private var routerError: Error? = nil
 
 
-    init(router: HTTPRouter<Globals>, globals: Globals, eventLoop: EventLoop) {
+    init(router: HTTPRouter<Globals>, globals: Globals) {
         self.router = router
         self.globals = globals
-        self.eventLoop = eventLoop
     }
 
 
-    public func channelRead(context: ChannelHandlerContext, data: NIOAny) {
+    func channelRead(context: ChannelHandlerContext, data: NIOAny) {
         switch unwrapInboundIn(data) {
 
             // MARK: HEAD
@@ -60,7 +43,6 @@ public final class HTTPHandler<Globals: HTTPServerGlobals>: ChannelInboundHandle
                 requestPath = ""
                 headersSent = false
                 callback = nil
-                queryItems = [:]
                 matchGroups = []
                 routerError = nil
 
@@ -73,7 +55,6 @@ public final class HTTPHandler<Globals: HTTPServerGlobals>: ChannelInboundHandle
 
                 requestHead = head
                 requestData = contentLength > 0 ? context.channel.allocator.buffer(capacity: contentLength) : nil
-                queryItems = requestHead?.uri.uriQueryItems ?? [:]
 
                 do {
                     let path = head.uri.uriPath ?? "/"
@@ -98,9 +79,11 @@ public final class HTTPHandler<Globals: HTTPServerGlobals>: ChannelInboundHandle
                     return
                 }
 
+                let request = HTTPRequest(globals: globals, eventLoop: context.eventLoop, requestHead: requestHead, requestData: requestData, requestPath: requestPath, queryItems: requestHead.uri.uriQueryItems ?? [:], matchGroups: matchGroups)
+
                 // This is where our async world enters the future world (or the other way around?)
                 let future = context.eventLoop.makeFutureWithTask { [self] in
-                    try await route()
+                    try await route(request)
                 }
                 future.whenSuccess { [self] response in
                     emit(response, context: context)
@@ -118,7 +101,7 @@ public final class HTTPHandler<Globals: HTTPServerGlobals>: ChannelInboundHandle
     }
 
 
-    private func route() async throws -> HTTPResponse {
+    private func route(_ request: HTTPRequest<Globals>) async throws -> HTTPResponse {
         // Either `callback` or `routerError` should be defined at this point
         if let routerError {
             throw routerError
@@ -130,10 +113,10 @@ public final class HTTPHandler<Globals: HTTPServerGlobals>: ChannelInboundHandle
         switch callback {
 
             case .get(callback: let callback):
-                return HTTPResponse(object: try await callback(self))
+                return HTTPResponse(object: try await callback(request))
 
             case .jsonBody(type: let type, callback: let callback):
-                guard let requestData else {
+                guard let requestData = request.requestData else {
                     throw ErrorResponse.badRequest(message: "Invalid request body: \(String(describing: type)) expected")
                 }
 
@@ -156,7 +139,7 @@ public final class HTTPHandler<Globals: HTTPServerGlobals>: ChannelInboundHandle
                     throw ErrorResponse.badRequest(message: "JSON error: \(descr)")
                 }
 
-                return HTTPResponse(object: try await callback(self, object))
+                return HTTPResponse(object: try await callback(request, object))
         }
     }
 

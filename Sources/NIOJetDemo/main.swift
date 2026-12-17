@@ -37,15 +37,15 @@ func runServer() throws {
             Version(version: Globals.versionString)
         }
 
-        .get(path: "/quotes") { handler in
-            try await handler.withDBConnection { conn in
+        .get(path: "/quotes") { request in
+            try await request.withDBConnection { conn in
                 try await conn.query(type: Quote.self, "SELECT * FROM quotes", binds: [])
             }
         }
 
-        .get(path: "^/quotes/([0-9]+)$") { handler in
-            try await handler.withDBConnection { conn in
-                let result = try await conn.query(type: Quote.self, "SELECT * FROM quotes WHERE id = ?", binds: [handler.matchInt64(1)]).first
+        .get(path: "^/quotes/([0-9]+)$") { request in
+            try await request.withDBConnection { conn in
+                let result = try await conn.query(type: Quote.self, "SELECT * FROM quotes WHERE id = ?", binds: [request.matchInt64(1)]).first
                 guard let result else {
                     throw ErrorResponse.notFound()
                 }
