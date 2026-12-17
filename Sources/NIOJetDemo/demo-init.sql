@@ -19,6 +19,6 @@ CREATE TABLE IF NOT EXISTS quotes (
 
 INSERT IGNORE INTO quotes (id, text, author, displayOptions, price)
 VALUES
-	(1, 'Experience is the name everyone gives to their mistakes.', 'Oscar Wilde', '{\"centered\": true}', NULL),
-	(2, 'Sometimes it pays to stay in bed on Monday, rather than spending the rest of the week debugging Monday’s code.', 'Dan Salomon', NULL, 14.99),
-	(3, 'Run, rabbit, run\nDig that hole, forget the sun\nWhen, at last, the work is done\nDon\'t sit down, it\'s time to dig another one', 'Pink Floyd', NULL, 59.99);
+    (1, 'Experience is the name everyone gives to their mistakes.', 'Oscar Wilde', '{\"centered\": true}', NULL),
+    (2, 'Sometimes it pays to stay in bed on Monday, rather than spending the rest of the week debugging Monday’s code.', 'Dan Salomon', NULL, 14.99),
+    (3, 'Run, rabbit, run\nDig that hole, forget the sun\nWhen, at last, the work is done\nDon\'t sit down, it\'s time to dig another one', 'Pink Floyd', NULL, 59.99);
