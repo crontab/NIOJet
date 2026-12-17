@@ -11,7 +11,7 @@ import Logging
 
 public class Log {
 
-    public static var shared: Logger = {
+    public static let shared: Logger = {
         var logger = Logger(label: "[niojet]")
 #if DEBUG
         logger.logLevel = .debug
