@@ -100,7 +100,7 @@ final class ConfigFile {
     private static func parse(contentsOfFile path: String, require: Bool) throws -> [String: [String: String]] {
         var lines: [Substring]
         do {
-            lines = try String(contentsOfFile: path).split(separator: "\n")
+            lines = try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n")
         }
         catch {
             if require {

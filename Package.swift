@@ -1,4 +1,4 @@
-// swift-tools-version: 5.9
+// swift-tools-version: 6.4
 
 import PackageDescription
 
@@ -6,7 +6,7 @@ let package = Package(
     name: "NIOJet",
 
     platforms: [
-        .macOS(.v10_15)
+        .macOS(.v15)
     ],
 
     products: [
@@ -31,7 +31,8 @@ let package = Package(
                 .product(name: "NIOFoundationCompat", package: "swift-nio"),
                 .product(name: "NIOExtras", package: "swift-nio-extras"),
                 .product(name: "Logging", package: "swift-log"),
-            ]
+            ],
+            swiftSettings: [.swiftLanguageMode(.v5)]
         ),
 
         .target(
@@ -40,7 +41,8 @@ let package = Package(
                 .product(name: "MySQLNIO", package: "mysql-nio"),
                 .product(name: "NIOFoundationCompat", package: "swift-nio"),
                 .product(name: "AsyncKit", package: "async-kit"),
-            ]
+            ],
+            swiftSettings: [.swiftLanguageMode(.v5)]
         ),
 
         .executableTarget(
@@ -49,7 +51,8 @@ let package = Package(
                 "NIOJet",
                 "MySQLNIOEx"
             ],
-            exclude: ["demo-init.sql"]
+            exclude: ["demo-init.sql"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
         ),
     ]
 )

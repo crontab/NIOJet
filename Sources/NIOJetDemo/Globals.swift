@@ -51,7 +51,7 @@ final class Globals: HTTPServerGlobals {
 
 
     static var versionString: String {
-        "1.0" + (isDebug ? " (DEBUG)" : "")
+        NIOJetVersion + (isDebug ? " (DEBUG)" : "")
     }
 
 
