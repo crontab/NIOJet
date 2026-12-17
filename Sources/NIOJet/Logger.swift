@@ -11,23 +11,23 @@ import Logging
 
 public class Log {
 
-	public static var shared: Logger = {
-		var logger = Logger(label: "[niojet]")
+    public static var shared: Logger = {
+        var logger = Logger(label: "[niojet]")
 #if DEBUG
-		logger.logLevel = .debug
+        logger.logLevel = .debug
 #endif
-		return logger
-	}()
+        return logger
+    }()
 
-	public static func info(_ message: String) {
-		shared.info(Logger.Message(stringLiteral: message))
-	}
+    public static func info(_ message: String) {
+        shared.info(Logger.Message(stringLiteral: message))
+    }
 
-	public static func warning(_ message: String) {
-		shared.warning(Logger.Message(stringLiteral: message))
-	}
+    public static func warning(_ message: String) {
+        shared.warning(Logger.Message(stringLiteral: message))
+    }
 
-	public static func error(_ message: String) {
-		shared.error(Logger.Message(stringLiteral: message))
-	}
+    public static func error(_ message: String) {
+        shared.error(Logger.Message(stringLiteral: message))
+    }
 }
