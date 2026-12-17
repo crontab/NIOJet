@@ -42,13 +42,13 @@ internal struct HTTPRouter<Globals: HTTPServerGlobals> {
 
 
     func match(method: HTTPMethod, path: String) throws -> RouteMatch {
-        if let methodRoutes = routes[method] {
-            if let match = methodRoutes.match(path: path) {
-                return match
-            }
-            throw ErrorResponse.notFound()
+        if let match = routes[method == .HEAD ? .GET : method]?.match(path: path) {
+            return match
         }
-        throw ErrorResponse.methodNotAllowed()
+        if routes.values.contains(where: { $0.match(path: path) != nil }) {
+            throw ErrorResponse.methodNotAllowed()
+        }
+        throw ErrorResponse.notFound()
     }
 
 
@@ -59,7 +59,7 @@ internal struct HTTPRouter<Globals: HTTPServerGlobals> {
 
     private struct MethodRoutes {
         private var literals: [String: Callback] = [:]
-        private var patterns: [NSRegularExpression: Callback] = [:]
+        private var patterns: [(regex: NSRegularExpression, callback: Callback)] = []
 
         mutating func addLiteral(_ path: String, callback: Callback) {
             if literals[path] != nil {
@@ -71,10 +71,10 @@ internal struct HTTPRouter<Globals: HTTPServerGlobals> {
         mutating func addPattern(_ pattern: String, callback: Callback) {
             do {
                 let re = try NSRegularExpression(pathPattern: pattern)
-                if patterns[re] != nil {
+                if patterns.contains(where: { $0.regex.pattern == pattern }) {
                     fatalError("Duplicate pattern (\(pattern))")
                 }
-                patterns[re] = callback
+                patterns.append((re, callback))
             }
             catch {
                 fatalError("Regular expression error (\(pattern)): \(error.localizedDescription)")
@@ -87,7 +87,7 @@ internal struct HTTPRouter<Globals: HTTPServerGlobals> {
             }
             else {
                 // TODO: how can linear search of RE patterns be improved?
-                let range = NSRange(location: 0, length: path.count)
+                let range = NSRange(path.startIndex..., in: path)
                 for (pattern, callback) in patterns {
                     if let match = pattern.matchPath(path, range: range) {
                         return RouteMatch(callback: callback, groups: match)
