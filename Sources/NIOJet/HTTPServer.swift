@@ -66,20 +66,24 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
     }
 
 
-    /// Runs the service; should be called after routes are addded. Returns only after a graceful shutdown, i.e. when SIGINT is received.
+    /// Runs the service; should be called after routes are addded. Returns only after a graceful shutdown, i.e. when SIGINT or SIGTERM is received.
     public func run() async throws {
         let group = MultiThreadedEventLoopGroup.singleton
         let quiesce = ServerQuiescingHelper(group: group)
         let signalQueue = DispatchQueue(label: "io.NIOJet.signalHandlingQueue")
-        let signalSource = DispatchSource.makeSignalSource(signal: SIGINT, queue: signalQueue)
-        let fullyShutdownPromise: EventLoopPromise<Void> = group.next().makePromise()
-        signalSource.setEventHandler {
-            signalSource.cancel()
-            Log.info("Received signal, initiating shutdown.")
-            quiesce.initiateShutdown(promise: fullyShutdownPromise)
+        let signalSources = [SIGINT, SIGTERM].map { signalNumber in
+            signal(signalNumber, SIG_IGN)
+            return DispatchSource.makeSignalSource(signal: signalNumber, queue: signalQueue)
         }
-        signal(SIGINT, SIG_IGN)
-        signalSource.resume()
+        let fullyShutdownPromise: EventLoopPromise<Void> = group.next().makePromise()
+        for signalSource in signalSources {
+            signalSource.setEventHandler {
+                signalSources.forEach { $0.cancel() }
+                Log.info("Received signal, initiating shutdown.")
+                quiesce.initiateShutdown(promise: fullyShutdownPromise)
+            }
+            signalSource.resume()
+        }
 
         let bootstrap = ServerBootstrap(group: group)
             .serverChannelOption(ChannelOptions.backlog, value: 256)
@@ -110,7 +114,7 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
                 try FileManager.default.setAttributes([.posixPermissions: NSNumber(0o777)], ofItemAtPath: path)
             }
 
-            // Wait forever, or until Ctrl-C (SIGINT)
+            // Wait forever, or until SIGINT (Ctrl-C) or SIGTERM
             Log.info("Server is running on \(globals.bindAddress.description), pid=\(getpid())")
             try await server.closeFuture.get()
         }
