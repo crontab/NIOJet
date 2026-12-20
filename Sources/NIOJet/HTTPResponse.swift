@@ -95,6 +95,11 @@ public struct ErrorResponse: Encodable, LocalizedError {
     }
 
 
+    public static func payloadTooLarge(message: String? = nil) -> ErrorResponse {
+        Self.init(status: 413, code: "payload_too_large", message: message)
+    }
+
+
     public static func `internal`(message: String? = nil) -> ErrorResponse {
         Log.error("Internal error, \(message ?? "-")")
         return Self(status: 500, code: "internal_error", message: message)

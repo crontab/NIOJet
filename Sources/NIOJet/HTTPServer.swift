@@ -95,8 +95,11 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
             .childChannelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
             .childChannelOption(ChannelOptions.maxMessagesPerRead, value: 1)
             .childChannelInitializer { [router, globals] channel in
-                channel.pipeline.configureHTTPServerPipeline().flatMap {
-                    channel.pipeline.addHandler(HTTPHandler(router: router, globals: globals))
+                channel.eventLoop.makeCompletedFuture {
+                    let connection = try HTTPConnection(channel: channel, router: router, globals: globals)
+                    Task {
+                        await connection.serve()
+                    }
                 }
             }
 
