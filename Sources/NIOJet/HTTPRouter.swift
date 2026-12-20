@@ -21,9 +21,6 @@ internal struct HTTPRouter<Globals: HTTPServerGlobals> {
     }
 
 
-    typealias RouteMatch = (callback: Callback, groups: [Substring])
-
-
     mutating func add(method: HTTPMethod, path: String, callback: Callback) {
         if routes[method] == nil {
             routes[method] = MethodRoutes()
@@ -41,7 +38,58 @@ internal struct HTTPRouter<Globals: HTTPServerGlobals> {
     }
 
 
-    func match(method: HTTPMethod, path: String) throws -> RouteMatch {
+    func route(globals: Globals, eventLoop: EventLoop, requestHead: HTTPRequestHead, requestData: ByteBuffer?) async -> HTTPResponse {
+        do {
+            let path = requestHead.uri.uriPath ?? "/"
+            let (callback, matchGroups) = try match(method: requestHead.method, path: path)
+            let request = HTTPRequest(globals: globals, eventLoop: eventLoop, requestHead: requestHead, requestData: requestData, requestPath: path, queryItems: requestHead.uri.uriQueryItems ?? [:], matchGroups: matchGroups)
+
+            switch callback {
+
+                case .get(callback: let callback):
+                    return HTTPResponse(object: try await callback(request))
+
+                case .jsonBody(type: let type, callback: let callback):
+                    guard let requestData else {
+                        throw ErrorResponse.badRequest(message: "Invalid request body: \(String(describing: type)) expected")
+                    }
+
+                    let object: Decodable
+                    do {
+                        object = try type.jsonDecode(from: requestData)
+                    }
+
+                    // JSON decoding error:
+                    catch let error as DecodingError {
+                        var descr: String
+                        switch error {
+#if DEBUG
+                            case DecodingError.dataCorrupted(let context), DecodingError.keyNotFound(_, let context), DecodingError.typeMismatch(_, let context), DecodingError.valueNotFound(_, let context):
+                                descr = "\(context.debugDescription) \(context.codingPath.map { $0.stringValue })"
+#endif
+                            default:
+                                descr = error.localizedDescription
+                        }
+                        throw ErrorResponse.badRequest(message: "JSON error: \(descr)")
+                    }
+
+                    return HTTPResponse(object: try await callback(request, object))
+            }
+        }
+        catch {
+            return HTTPResponse(error: error as? ErrorResponse ?? .internal(message: error.localizedDescription))
+        }
+    }
+
+
+    // MARK: - private part
+
+    private typealias RouteMatch = (callback: Callback, groups: [Substring])
+
+    private var routes: [HTTPMethod: MethodRoutes] = [:]
+
+
+    private func match(method: HTTPMethod, path: String) throws -> RouteMatch {
         if let match = routes[method == .HEAD ? .GET : method]?.match(path: path) {
             return match
         }
@@ -50,11 +98,6 @@ internal struct HTTPRouter<Globals: HTTPServerGlobals> {
         }
         throw ErrorResponse.notFound()
     }
-
-
-    // MARK: - private part
-
-    private var routes: [HTTPMethod: MethodRoutes] = [:]
 
 
     private struct MethodRoutes {
@@ -115,6 +158,30 @@ private extension NSRegularExpression {
             (0..<match.numberOfRanges).map { index in
                 Range(match.range(at: index), in: path).map { path[$0] } ?? ""
             }
+        }
+    }
+}
+
+
+private extension Decodable {
+
+    static func jsonDecode(from: ByteBuffer, dateDecodingStrategy: JSONDecoder.DateDecodingStrategy = .iso8601) throws -> Self {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = dateDecodingStrategy
+        return try decoder.decode(self, from: from)
+    }
+}
+
+
+private extension String {
+
+    var uriPath: String? {
+        URLComponents(string: self)?.path
+    }
+
+    var uriQueryItems: [String: String]? {
+        URLComponents(string: self)?.queryItems?.reduce(into: [String: String]()) {
+            $0[$1.name] = $1.value
         }
     }
 }

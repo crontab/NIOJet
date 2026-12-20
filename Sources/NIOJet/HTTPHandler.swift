@@ -19,12 +19,8 @@ final class HTTPHandler<Globals: HTTPServerGlobals>: ChannelInboundHandler {
     private let globals: Globals
     private var requestHead: HTTPRequestHead?
     private var requestData: ByteBuffer?
-    private var requestPath: String = ""
-    private var matchGroups: [Substring] = []
     private var responseHTTPVersion: HTTPVersion { requestHead?.version ?? .init(major: 1, minor: 1) }
     private var headersSent: Bool = false
-    private var callback: HTTPRouter<Globals>.Callback?
-    private var routerError: Error? = nil
 
 
     init(router: HTTPRouter<Globals>, globals: Globals) {
@@ -40,11 +36,7 @@ final class HTTPHandler<Globals: HTTPServerGlobals>: ChannelInboundHandler {
             case .head(let head):
                 requestHead = nil
                 requestData = nil
-                requestPath = ""
                 headersSent = false
-                callback = nil
-                matchGroups = []
-                routerError = nil
 
                 let contentLength = head.headers["content-length"].first.flatMap(Int.init) ?? 0
 
@@ -55,15 +47,6 @@ final class HTTPHandler<Globals: HTTPServerGlobals>: ChannelInboundHandler {
 
                 requestHead = head
                 requestData = contentLength > 0 ? context.channel.allocator.buffer(capacity: contentLength) : nil
-
-                do {
-                    let path = head.uri.uriPath ?? "/"
-                    (callback, matchGroups) = try router.match(method: head.method, path: path)
-                    requestPath = path
-                }
-                catch {
-                    routerError = error
-                }
 
 
             // MARK: BODY
@@ -79,67 +62,18 @@ final class HTTPHandler<Globals: HTTPServerGlobals>: ChannelInboundHandler {
                     return
                 }
 
-                let request = HTTPRequest(globals: globals, eventLoop: context.eventLoop, requestHead: requestHead, requestData: requestData, requestPath: requestPath, queryItems: requestHead.uri.uriQueryItems ?? [:], matchGroups: matchGroups)
-
                 // This is where our async world enters the future world (or the other way around?)
-                let future = context.eventLoop.makeFutureWithTask { [self] in
-                    try await route(request)
+                let future = context.eventLoop.makeFutureWithTask { [router, globals, requestData, eventLoop = context.eventLoop] in
+                    await router.route(globals: globals, eventLoop: eventLoop, requestHead: requestHead, requestData: requestData)
                 }
                 future.whenSuccess { [self] response in
                     emit(response, context: context)
-                }
-                future.whenFailure { [self] error in
-                    let error = error as? ErrorResponse ?? .internal(message: error.localizedDescription)
-                    emit(HTTPResponse(error: error), context: context)
                 }
                 future.whenComplete { _ in
                     if !requestHead.isKeepAlive {
                         context.close(promise: nil)
                     }
                 }
-        }
-    }
-
-
-    private func route(_ request: HTTPRequest<Globals>) async throws -> HTTPResponse {
-        // Either `callback` or `routerError` should be defined at this point
-        if let routerError {
-            throw routerError
-        }
-        guard let callback else {
-            preconditionFailure()
-        }
-
-        switch callback {
-
-            case .get(callback: let callback):
-                return HTTPResponse(object: try await callback(request))
-
-            case .jsonBody(type: let type, callback: let callback):
-                guard let requestData = request.requestData else {
-                    throw ErrorResponse.badRequest(message: "Invalid request body: \(String(describing: type)) expected")
-                }
-
-                let object: Decodable
-                do {
-                    object = try type.jsonDecode(from: requestData)
-                }
-
-                // JSON decoding error:
-                catch let error as DecodingError {
-                    var descr: String
-                    switch error {
-#if DEBUG
-                        case DecodingError.dataCorrupted(let context), DecodingError.keyNotFound(_, let context), DecodingError.typeMismatch(_, let context), DecodingError.valueNotFound(_, let context):
-                            descr = "\(context.debugDescription) \(context.codingPath.map { $0.stringValue })"
-#endif
-                        default:
-                            descr = error.localizedDescription
-                    }
-                    throw ErrorResponse.badRequest(message: "JSON error: \(descr)")
-                }
-
-                return HTTPResponse(object: try await callback(request, object))
         }
     }
 
@@ -151,13 +85,7 @@ final class HTTPHandler<Globals: HTTPServerGlobals>: ChannelInboundHandler {
         }
 
         do {
-            let buffer = try response.encode(with: context.channel.allocator)
-
-            var head = HTTPResponseHead(version: responseHTTPVersion, status: .init(statusCode: response.status))
-            head.headers.replaceOrAdd(name: "content-length", value: String(buffer?.writerIndex ?? 0))
-            response.mime.map {
-                head.headers.replaceOrAdd(name: "content-type", value: $0)
-            }
+            let (head, buffer) = try response.encode(version: responseHTTPVersion, allocator: context.channel.allocator)
 
             headersSent = true
 
@@ -174,31 +102,6 @@ final class HTTPHandler<Globals: HTTPServerGlobals>: ChannelInboundHandler {
             else {
                 emit(HTTPResponse(error: .internal(message: error.localizedDescription)), context: context, ignoreExceptions: true)
             }
-        }
-    }
-}
-
-
-private extension Decodable {
-
-    static func jsonDecode(from: ByteBuffer, dateDecodingStrategy: JSONDecoder.DateDecodingStrategy = .iso8601) throws -> Self {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = dateDecodingStrategy
-        return try decoder.decode(self, from: from)
-    }
-}
-
-
-
-private extension String {
-
-    var uriPath: String? {
-        URLComponents(string: self)?.path
-    }
-
-    var uriQueryItems: [String: String]? {
-        URLComponents(string: self)?.queryItems?.reduce(into: [String: String]()) {
-            $0[$1.name] = $1.value
         }
     }
 }

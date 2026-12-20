@@ -14,8 +14,8 @@ import NIOFoundationCompat
 // MARK: - HTTPResponse
 
 public struct HTTPResponse {
-    let status: Int
-    let mime: String?
+    private let status: Int
+    private let mime: String?
     private let object: Encodable?
 
 
@@ -38,8 +38,14 @@ public struct HTTPResponse {
     }
 
 
-    func encode(with allocator: ByteBufferAllocator) throws -> ByteBuffer? {
-        try object?.jsonEncode(allocator: allocator)
+    func encode(version: HTTPVersion, allocator: ByteBufferAllocator) throws -> (head: HTTPResponseHead, body: ByteBuffer?) {
+        let body = try object?.jsonEncode(allocator: allocator)
+        var head = HTTPResponseHead(version: version, status: .init(statusCode: status))
+        head.headers.replaceOrAdd(name: "content-length", value: String(body?.writerIndex ?? 0))
+        mime.map {
+            head.headers.replaceOrAdd(name: "content-type", value: $0)
+        }
+        return (head, body)
     }
 }
 
