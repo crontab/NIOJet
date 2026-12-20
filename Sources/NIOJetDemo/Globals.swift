@@ -14,7 +14,6 @@ import MySQLNIOEx
 final class Globals: HTTPServerGlobals {
 
     // Protocol implementation
-    let eventLoopGroup: EventLoopGroup
     let bindAddress: SocketAddress
     let maxHTTPBody: Int
 
@@ -25,8 +24,6 @@ final class Globals: HTTPServerGlobals {
 
     init(path: String) throws {
         let file = try ConfigFile(path: path, require: true)
-
-        self.eventLoopGroup = MultiThreadedEventLoopGroup(numberOfThreads: System.coreCount)
 
         if let host = file["main", "bind_host"] {
             self.bindAddress = try SocketAddress.makeAddressResolvingHost(host, port: file["main", "bind_port", 8080])
@@ -41,13 +38,14 @@ final class Globals: HTTPServerGlobals {
         self.maxHTTPBody = file["main", "max_http_body", 1_000_000]
 
         // NB: the number of connections per event loop is 1 by default; can be changed below
+        // The pool must be on the server's event loops (NIO's singleton group): withDBConnection() picks it by the request's event loop
         let source = MySQLConnectionSource(configuration: file.dbConfig(section: "db_main"))
-        self.dbPool = EventLoopGroupConnectionPool(source: source, maxConnectionsPerEventLoop: 1, logger: Log.shared, on: eventLoopGroup)
+        self.dbPool = EventLoopGroupConnectionPool(source: source, maxConnectionsPerEventLoop: 1, logger: Log.shared, on: MultiThreadedEventLoopGroup.singleton)
     }
 
 
-    func shutdown() {
-        dbPool.shutdown()
+    func shutdown() async {
+        try? await dbPool.shutdownAsync()
     }
 
 

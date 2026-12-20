@@ -22,7 +22,7 @@ struct Quote: Codable {
 }
 
 
-func runServer() throws {
+func runServer() async throws {
 #if DEBUG
     let configPath = URL(string: "../../etc/demo.conf", relativeTo: URL(fileURLWithPath: #file))!.path
 #else
@@ -31,7 +31,7 @@ func runServer() throws {
 
     let globals = try Globals(path: configPath)
 
-    try HTTPServer(globals: globals)
+    try await HTTPServer(globals: globals)
 
         .get(path: "/version") { _ in
             Version(version: Globals.versionString)
@@ -58,7 +58,7 @@ func runServer() throws {
 
 
 do {
-    try runServer()
+    try await runServer()
 }
 catch {
     Log.error(error.localizedDescription)
