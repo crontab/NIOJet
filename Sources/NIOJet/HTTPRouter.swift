@@ -117,7 +117,7 @@ internal struct HTTPRouter<Globals: HTTPServerGlobals> {
 
         mutating func addPattern(_ pattern: String, callback: Callback) {
             do {
-                let re = try NSRegularExpression(pathPattern: pattern)
+                let re = try NSRegularExpression(pattern: pattern)
                 if patterns.contains(where: { $0.regex.pattern == pattern }) {
                     fatalError("Duplicate pattern (\(pattern))")
                 }
@@ -151,10 +151,6 @@ extension HTTPMethod: @retroactive Hashable { }
 
 
 private extension NSRegularExpression {
-
-    convenience init(pathPattern: String) throws {
-        try self.init(pattern: pathPattern, options: .caseInsensitive)
-    }
 
     func matchPath(_ path: String, range: NSRange) -> [Substring]? {
         let match = firstMatch(in: path, options: [.anchored], range: range)
