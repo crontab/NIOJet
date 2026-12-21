@@ -66,37 +66,37 @@ public struct ErrorResponse: Encodable, LocalizedError {
     // Frequently used responses:
 
     public static func badRequest(message: String? = nil) -> ErrorResponse {
-        Self.init(status: 400, code: "invalid_request", message: message)
+        Self(status: 400, code: "invalid_request", message: message)
     }
 
 
     public static func unauthorized(message: String? = nil) -> ErrorResponse {
-        Self.init(status: 401, code: "unauthorized", message: message)
+        Self(status: 401, code: "unauthorized", message: message)
     }
 
 
     public static func forbidden(message: String? = nil) -> ErrorResponse {
-        Self.init(status: 403, code: "forbidden", message: message)
+        Self(status: 403, code: "forbidden", message: message)
     }
 
 
     public static func notFound(message: String? = nil) -> ErrorResponse {
-        Self.init(status: 404, code: "not_found", message: message)
+        Self(status: 404, code: "not_found", message: message)
     }
 
 
     public static func methodNotAllowed(message: String? = nil) -> ErrorResponse {
-        Self.init(status: 405, code: "invalid_method", message: message)
+        Self(status: 405, code: "invalid_method", message: message)
     }
 
 
     public static func conflict(message: String? = nil) -> ErrorResponse {
-        Self.init(status: 409, code: "conflict", message: message)
+        Self(status: 409, code: "conflict", message: message)
     }
 
 
     public static func payloadTooLarge(message: String? = nil) -> ErrorResponse {
-        Self.init(status: 413, code: "payload_too_large", message: message)
+        Self(status: 413, code: "payload_too_large", message: message)
     }
 
 

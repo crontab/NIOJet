@@ -190,7 +190,7 @@ public enum ServerError: LocalizedError {
     public var errorDescription: String? {
         switch self {
             case .bindFailed(let message), .config(let message):
-                return message
+                message
         }
     }
 }

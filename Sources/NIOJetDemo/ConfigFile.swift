@@ -160,14 +160,14 @@ enum ConfigFileError: LocalizedError {
     case invalidSectionHeader(path: String, lineNumber: Int)
     case invalidDefinition(path: String, lineNumber: Int)
 
-    public var errorDescription: String? {
+    var errorDescription: String? {
         switch self {
             case .couldNotOpen(let path, let error):
-                return "Couldn't open \(path) [\(error.localizedDescription)]"
+                "Couldn't open \(path) [\(error.localizedDescription)]"
             case .invalidSectionHeader(let path, let lineNumber):
-                return "Invalid section header - \(path) line \(lineNumber)"
+                "Invalid section header - \(path) line \(lineNumber)"
             case .invalidDefinition(let path, let lineNumber):
-                return "Invalid definition - \(path) line \(lineNumber)"
+                "Invalid definition - \(path) line \(lineNumber)"
         }
     }
 }
@@ -176,6 +176,6 @@ enum ConfigFileError: LocalizedError {
 private extension Substring {
 
     func trimmed() -> String {
-        trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
+        trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

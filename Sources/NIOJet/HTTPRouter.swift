@@ -10,7 +10,7 @@ import NIO
 import NIOHTTP1
 
 
-internal struct HTTPRouter<Globals: HTTPServerGlobals> {
+struct HTTPRouter<Globals: HTTPServerGlobals> {
 
     enum Callback {
         typealias GetCallback = @Sendable (_ request: HTTPRequest<Globals>) async throws -> Encodable
@@ -22,15 +22,11 @@ internal struct HTTPRouter<Globals: HTTPServerGlobals> {
 
 
     mutating func add(method: HTTPMethod, path: String, callback: Callback) {
-        if routes[method] == nil {
-            routes[method] = MethodRoutes()
-        }
-
         if path.hasPrefix("/") {
-            routes[method]!.addLiteral(path, callback: callback)
+            routes[method, default: MethodRoutes()].addLiteral(path, callback: callback)
         }
         else if path.hasPrefix("^") {
-            routes[method]!.addPattern(path, callback: callback)
+            routes[method, default: MethodRoutes()].addPattern(path, callback: callback)
         }
         else {
             fatalError("Pattern should start with '/' or '^' (\(path))")
@@ -40,18 +36,20 @@ internal struct HTTPRouter<Globals: HTTPServerGlobals> {
 
     func route(globals: Globals, eventLoop: EventLoop, requestHead: HTTPRequestHead, requestData: ByteBuffer?) async throws -> HTTPResponse {
         do {
-            guard let (path, queryItems) = requestHead.uri.pathAndQuery else { throw ErrorResponse.badRequest(message: "Malformed request URI") }
+            guard let (path, queryItems) = requestHead.uri.pathAndQuery else {
+                throw ErrorResponse.badRequest(message: "Malformed request URI")
+            }
             let (callback, matchGroups) = try match(method: requestHead.method, path: path)
             let request = HTTPRequest(globals: globals, eventLoop: eventLoop, requestHead: requestHead, requestData: requestData, requestPath: path, queryItems: queryItems, matchGroups: matchGroups)
 
             switch callback {
 
-                case .get(callback: let callback):
+                case .get(let callback):
                     return HTTPResponse(object: try await callback(request))
 
-                case .jsonBody(type: let type, callback: let callback):
+                case .jsonBody(let type, let callback):
                     guard let requestData else {
-                        throw ErrorResponse.badRequest(message: "Invalid request body: \(String(describing: type)) expected")
+                        throw ErrorResponse.badRequest(message: "Invalid request body: \(type) expected")
                     }
 
                     let object: Decodable
@@ -64,7 +62,7 @@ internal struct HTTPRouter<Globals: HTTPServerGlobals> {
                         var descr: String
                         switch error {
 #if DEBUG
-                            case DecodingError.dataCorrupted(let context), DecodingError.keyNotFound(_, let context), DecodingError.typeMismatch(_, let context), DecodingError.valueNotFound(_, let context):
+                            case .dataCorrupted(let context), .keyNotFound(_, let context), .typeMismatch(_, let context), .valueNotFound(_, let context):
                                 descr = "\(context.debugDescription) \(context.codingPath.map { $0.stringValue })"
 #endif
                             default:

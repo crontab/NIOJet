@@ -20,14 +20,14 @@ public class Log {
     }()
 
     public static func info(_ message: String) {
-        shared.info(Logger.Message(stringLiteral: message))
+        shared.info("\(message)")
     }
 
     public static func warning(_ message: String) {
-        shared.warning(Logger.Message(stringLiteral: message))
+        shared.warning("\(message)")
     }
 
     public static func error(_ message: String) {
-        shared.error(Logger.Message(stringLiteral: message))
+        shared.error("\(message)")
     }
 }

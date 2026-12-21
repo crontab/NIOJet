@@ -24,7 +24,7 @@ struct Quote: Codable {
 
 func runServer() async throws {
 #if DEBUG
-    let configPath = URL(string: "../../etc/demo.conf", relativeTo: URL(fileURLWithPath: #file))!.path
+    let configPath = URL(string: "../../etc/demo.conf", relativeTo: URL(fileURLWithPath: #filePath))!.path
 #else
     let configPath: String = ConfigFile.defaultFile(named: "demo.conf")
 #endif
