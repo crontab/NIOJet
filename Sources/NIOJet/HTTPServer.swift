@@ -12,8 +12,14 @@ import NIO
 public protocol HTTPServerGlobals: Sendable {
     var bindAddress: SocketAddress { get }
     var maxHTTPBody: Int { get }
+    var shutdownTimeout: Duration { get }
 
     func shutdown() async
+}
+
+
+public extension HTTPServerGlobals {
+    var shutdownTimeout: Duration { .seconds(30) }
 }
 
 
@@ -130,7 +136,12 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
             throw ServerError.bindFailed(message: "Bind failed, shutting down the server - \(error.localizedDescription)")
         }
 
+        let shutdownTimeoutTask = Task { [globals] in
+            try await Task.sleep(for: globals.shutdownTimeout)
+            connections.close()
+        }
         try await fullyShutdownPromise.futureResult.get()
+        shutdownTimeoutTask.cancel()
         await globals.shutdown()
     }
 

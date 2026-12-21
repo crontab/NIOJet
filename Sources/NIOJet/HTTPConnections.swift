@@ -58,6 +58,23 @@ final class HTTPConnections: Sendable {
     }
 
 
+    // Ends a shutdown that takes too long: closes what is still open and completes the promise without waiting for the handlers that still run
+    func close() {
+        let (channels, shutdownPromise) = state.withLock { state in
+            defer {
+                state.shutdownPromise = nil
+            }
+            return (Array(state.channels.values), state.shutdownPromise)
+        }
+        guard let shutdownPromise else { return }
+        Log.warning("Shutdown timeout, closing \(channels.count) connections.")
+        for channel in channels {
+            channel.close(promise: nil)
+        }
+        shutdownPromise.succeed()
+    }
+
+
     // MARK: - private part
 
     private struct State {
