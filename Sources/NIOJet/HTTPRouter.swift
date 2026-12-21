@@ -40,9 +40,9 @@ internal struct HTTPRouter<Globals: HTTPServerGlobals> {
 
     func route(globals: Globals, eventLoop: EventLoop, requestHead: HTTPRequestHead, requestData: ByteBuffer?) async throws -> HTTPResponse {
         do {
-            let path = requestHead.uri.uriPath ?? "/"
+            guard let (path, queryItems) = requestHead.uri.pathAndQuery else { throw ErrorResponse.badRequest(message: "Malformed request URI") }
             let (callback, matchGroups) = try match(method: requestHead.method, path: path)
-            let request = HTTPRequest(globals: globals, eventLoop: eventLoop, requestHead: requestHead, requestData: requestData, requestPath: path, queryItems: requestHead.uri.uriQueryItems ?? [:], matchGroups: matchGroups)
+            let request = HTTPRequest(globals: globals, eventLoop: eventLoop, requestHead: requestHead, requestData: requestData, requestPath: path, queryItems: queryItems, matchGroups: matchGroups)
 
             switch callback {
 
@@ -179,13 +179,10 @@ private extension Decodable {
 
 private extension String {
 
-    var uriPath: String? {
-        URLComponents(string: self)?.path
-    }
-
-    var uriQueryItems: [String: String]? {
-        URLComponents(string: self)?.queryItems?.reduce(into: [String: String]()) {
-            $0[$1.name] = $1.value
-        }
+    // A request URI is a path, not a URL: alone, "//x/place" is read as host "x" and path "/place", so a scheme and a host go in front.
+    // Not encoding invalid characters: with one in the URI, the default returns path and query with no %XX decoded
+    var pathAndQuery: (String, [String: String])? {
+        guard hasPrefix("/"), let comps = URLComponents(string: "http://localhost" + self, encodingInvalidCharacters: false) else { return nil }
+        return (comps.path, comps.queryItems?.reduce(into: [:]) { $0[$1.name] = $1.value } ?? [:])
     }
 }
