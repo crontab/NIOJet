@@ -114,8 +114,16 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
 
         do {
             if let path = globals.bindAddress.pathname {
-                // Delete the previous socket file
-                try? FileManager.default.removeItem(atPath: path)
+                // A socket file that refuses connections was left by a killed instance; anything else at the path stays, and the bind fails
+                let isRefused = try await ClientBootstrap(group: group)
+                    .connect(unixDomainSocketPath: path)
+                    .flatMap { $0.close() }
+                    .map { false }
+                    .flatMapErrorThrowing { ($0 as? IOError)?.errnoCode == ECONNREFUSED }
+                    .get()
+                if isRefused, (try? FileManager.default.attributesOfItem(atPath: path)[.type] as? FileAttributeType) == .typeSocket {
+                    try FileManager.default.removeItem(atPath: path)
+                }
             }
 
             // Bind the socket
@@ -133,7 +141,7 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
 
         catch {
             await globals.shutdown()
-            throw ServerError.bindFailed(message: "Bind failed, shutting down the server - \(error.localizedDescription)")
+            throw ServerError.bindFailed(message: "Bind failed, shutting down the server - \(error)")
         }
 
         let shutdownTimeoutTask = Task { [globals] in
