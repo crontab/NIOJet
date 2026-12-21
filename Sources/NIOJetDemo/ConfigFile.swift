@@ -100,7 +100,7 @@ final class ConfigFile {
     private static func parse(contentsOfFile path: String, require: Bool) throws -> [String: [String: String]] {
         var lines: [Substring]
         do {
-            lines = try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n", omittingEmptySubsequences: false)
+            lines = try String(contentsOfFile: path, encoding: .utf8).split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
         }
         catch {
             if require {
@@ -138,7 +138,7 @@ final class ConfigFile {
                 continue
             }
 
-            let a = line.split(separator: "=", maxSplits: 2).map { $0.trimmed() }
+            let a = line.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).map { $0.trimmed() }
             if a.count != 2 || a[0].isEmpty {
                 throw ConfigFileError.invalidDefinition(path: path, lineNumber: i + 1)
             }
