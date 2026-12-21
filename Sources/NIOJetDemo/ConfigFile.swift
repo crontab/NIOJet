@@ -100,7 +100,7 @@ final class ConfigFile {
     private static func parse(contentsOfFile path: String, require: Bool) throws -> [String: [String: String]] {
         var lines: [Substring]
         do {
-            lines = try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n")
+            lines = try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n", omittingEmptySubsequences: false)
         }
         catch {
             if require {
@@ -125,11 +125,11 @@ final class ConfigFile {
             if line.hasPrefix("[") {
                 let s = line.dropFirst()
                 if !s.hasSuffix("]") {
-                    throw ConfigFileError.invalidSectionHeader(path: path, lineNumber: i)
+                    throw ConfigFileError.invalidSectionHeader(path: path, lineNumber: i + 1)
                 }
                 let sectionName = s.dropLast().trimmed()
                 if sectionName.isEmpty {
-                    throw ConfigFileError.invalidSectionHeader(path: path, lineNumber: i)
+                    throw ConfigFileError.invalidSectionHeader(path: path, lineNumber: i + 1)
                 }
                 if dict[sectionName] == nil {
                     dict[sectionName] = [:]
@@ -140,7 +140,7 @@ final class ConfigFile {
 
             let a = line.split(separator: "=", maxSplits: 2).map { $0.trimmed() }
             if a.count != 2 || a[0].isEmpty {
-                throw ConfigFileError.invalidDefinition(path: path, lineNumber: i)
+                throw ConfigFileError.invalidDefinition(path: path, lineNumber: i + 1)
             }
             dict[currentSection]![a[0]] = a[1]
         }
