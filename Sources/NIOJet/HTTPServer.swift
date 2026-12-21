@@ -95,10 +95,10 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
             .serverChannelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
             .serverChannelInitializer { channel in
                 channel.eventLoop.makeCompletedFuture {
+                    try channel.pipeline.syncOperations.addHandler(AcceptErrorHandler())
                     connections.listen(channel)
                 }
             }
-            .childChannelOption(ChannelOptions.socketOption(.tcp_nodelay), value: 1)
             .childChannelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
             .childChannelOption(ChannelOptions.maxMessagesPerRead, value: 1)
             .childChannelInitializer { [router, globals] channel in
@@ -150,6 +150,24 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
 
     private var router = HTTPRouter<Globals>()
     private let globals: Globals
+}
+
+
+// Pauses the listener after an accept error that would repeat, e.g. out of file descriptors: NIO retries at once, and where the connection stays queued (Linux) that is a busy loop
+private final class AcceptErrorHandler: ChannelInboundHandler {
+    typealias InboundIn = Channel
+
+    func errorCaught(context: ChannelHandlerContext, error: Error) {
+        if let ioError = error as? IOError, [EMFILE, ENFILE, ENOBUFS, ENOMEM].contains(ioError.errnoCode) {
+            Log.error("Accept failed, retrying in a second: \(ioError)")
+            let channel = context.channel
+            _ = channel.setOption(.autoRead, value: false)
+            channel.eventLoop.scheduleTask(in: .seconds(1)) {
+                _ = channel.setOption(.autoRead, value: true)
+            }
+        }
+        context.fireErrorCaught(error)
+    }
 }
 
 
