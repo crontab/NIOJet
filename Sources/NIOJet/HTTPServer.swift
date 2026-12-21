@@ -105,9 +105,13 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
                 channel.eventLoop.makeCompletedFuture {
                     let connection = try HTTPConnection(channel: channel, router: router, globals: globals, connections: connections)
                     connections.insert(channel)
-                    Task {
+                    let task = Task {
                         await connection.serve()
                         connections.remove(channel)
+                    }
+                    // A handler still running when its connection closes is cancelled: nobody is left to answer
+                    channel.closeFuture.whenComplete { _ in
+                        task.cancel()
                     }
                 }
             }

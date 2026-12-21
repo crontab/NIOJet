@@ -38,7 +38,7 @@ internal struct HTTPRouter<Globals: HTTPServerGlobals> {
     }
 
 
-    func route(globals: Globals, eventLoop: EventLoop, requestHead: HTTPRequestHead, requestData: ByteBuffer?) async -> HTTPResponse {
+    func route(globals: Globals, eventLoop: EventLoop, requestHead: HTTPRequestHead, requestData: ByteBuffer?) async throws -> HTTPResponse {
         do {
             let path = requestHead.uri.uriPath ?? "/"
             let (callback, matchGroups) = try match(method: requestHead.method, path: path)
@@ -75,6 +75,10 @@ internal struct HTTPRouter<Globals: HTTPServerGlobals> {
 
                     return HTTPResponse(object: try await callback(request, object))
             }
+        }
+        // The connection closed while the handler was running: nobody to answer, nothing to report
+        catch where Task.isCancelled {
+            throw error
         }
         catch {
             return HTTPResponse(error: error as? ErrorResponse ?? .internal(message: error.localizedDescription))

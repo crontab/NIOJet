@@ -13,7 +13,8 @@ struct HTTPConnection<Globals: HTTPServerGlobals> {
 
     // To be called on the channel's event loop
     init(channel: Channel, router: HTTPRouter<Globals>, globals: Globals, connections: HTTPConnections) throws {
-        try channel.pipeline.syncOperations.configureHTTPServerPipeline(withErrorHandling: false)
+        // Without NIO's pipelining handler: it stops reads while a response is pending, and macOS reports a client that left only on a read
+        try channel.pipeline.syncOperations.configureHTTPServerPipeline(withPipeliningAssistance: false, withErrorHandling: false)
         try channel.pipeline.syncOperations.addHandler(HTTPConnectionShutdownHandler())
         asyncChannel = try NIOAsyncChannel(wrappingChannelSynchronously: channel)
         self.router = router
@@ -65,7 +66,7 @@ struct HTTPConnection<Globals: HTTPServerGlobals> {
                     // MARK: END
                     case .end:
                         guard let requestHead else { return }
-                        let response = requestSize > globals.maxHTTPBody ? HTTPResponse(error: .payloadTooLarge()) : await router.route(globals: globals, eventLoop: channel.eventLoop, requestHead: requestHead, requestData: requestData)
+                        let response = requestSize > globals.maxHTTPBody ? HTTPResponse(error: .payloadTooLarge()) : try await router.route(globals: globals, eventLoop: channel.eventLoop, requestHead: requestHead, requestData: requestData)
                         let isKeepAlive = requestHead.isKeepAlive && !connections.isShuttingDown
                         try await write(response, version: requestHead.version, isKeepAlive: isKeepAlive)
                         guard isKeepAlive else { return }
