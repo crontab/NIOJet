@@ -7,7 +7,6 @@
 
 import Foundation
 import NIO
-import NIOExtras
 
 
 public protocol HTTPServerGlobals: Sendable {
@@ -69,7 +68,7 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
     /// Runs the service; should be called after routes are addded. Returns only after a graceful shutdown, i.e. when SIGINT or SIGTERM is received.
     public func run() async throws {
         let group = MultiThreadedEventLoopGroup.singleton
-        let quiesce = ServerQuiescingHelper(group: group)
+        let connections = HTTPConnections()
         let signalQueue = DispatchQueue(label: "io.NIOJet.signalHandlingQueue")
         let signalSources = [SIGINT, SIGTERM].map { signalNumber in
             signal(signalNumber, SIG_IGN)
@@ -80,7 +79,7 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
             signalSource.setEventHandler {
                 signalSources.forEach { $0.cancel() }
                 Log.info("Received signal, initiating shutdown.")
-                quiesce.initiateShutdown(promise: fullyShutdownPromise)
+                connections.shutdown(promise: fullyShutdownPromise)
             }
             signalSource.resume()
         }
@@ -89,16 +88,20 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
             .serverChannelOption(ChannelOptions.backlog, value: 256)
             .serverChannelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
             .serverChannelInitializer { channel in
-                channel.pipeline.addHandler(quiesce.makeServerChannelHandler(channel: channel))
+                channel.eventLoop.makeCompletedFuture {
+                    connections.listen(channel)
+                }
             }
             .childChannelOption(ChannelOptions.socketOption(.tcp_nodelay), value: 1)
             .childChannelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
             .childChannelOption(ChannelOptions.maxMessagesPerRead, value: 1)
             .childChannelInitializer { [router, globals] channel in
                 channel.eventLoop.makeCompletedFuture {
-                    let connection = try HTTPConnection(channel: channel, router: router, globals: globals)
+                    let connection = try HTTPConnection(channel: channel, router: router, globals: globals, connections: connections)
+                    connections.insert(channel)
                     Task {
                         await connection.serve()
+                        connections.remove(channel)
                     }
                 }
             }

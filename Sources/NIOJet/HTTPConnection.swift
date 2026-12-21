@@ -7,15 +7,18 @@ struct HTTPConnection<Globals: HTTPServerGlobals> {
     private let asyncChannel: NIOAsyncChannel<HTTPServerRequestPart, Never>
     private let router: HTTPRouter<Globals>
     private let globals: Globals
+    private let connections: HTTPConnections
     private var channel: Channel { asyncChannel.channel }
 
 
     // To be called on the channel's event loop
-    init(channel: Channel, router: HTTPRouter<Globals>, globals: Globals) throws {
+    init(channel: Channel, router: HTTPRouter<Globals>, globals: Globals, connections: HTTPConnections) throws {
         try channel.pipeline.syncOperations.configureHTTPServerPipeline(withErrorHandling: false)
+        try channel.pipeline.syncOperations.addHandler(HTTPConnectionShutdownHandler())
         asyncChannel = try NIOAsyncChannel(wrappingChannelSynchronously: channel)
         self.router = router
         self.globals = globals
+        self.connections = connections
     }
 
 
@@ -63,9 +66,15 @@ struct HTTPConnection<Globals: HTTPServerGlobals> {
                     case .end:
                         guard let requestHead else { return }
                         let response = requestSize > globals.maxHTTPBody ? HTTPResponse(error: .payloadTooLarge()) : await router.route(globals: globals, eventLoop: channel.eventLoop, requestHead: requestHead, requestData: requestData)
-                        try await write(response, version: requestHead.version, isKeepAlive: requestHead.isKeepAlive)
-                        guard requestHead.isKeepAlive else { return }
+                        let isKeepAlive = requestHead.isKeepAlive && !connections.isShuttingDown
+                        try await write(response, version: requestHead.version, isKeepAlive: isKeepAlive)
+                        guard isKeepAlive else { return }
                 }
+            }
+
+            // Nothing more to read, but what was written without waiting may still be on its way; returns once the socket has taken it
+            if channel.isActive {
+                try await channel.close(mode: .output)
             }
         }
 
@@ -106,6 +115,38 @@ struct HTTPConnection<Globals: HTTPServerGlobals> {
         }
         catch {
             return try HTTPResponse(error: .internal(message: error.localizedDescription)).encode(version: version, allocator: channel.allocator)
+        }
+    }
+}
+
+
+// When the server shuts down, ends the input of a connection that has no request under way, which ends its loop; a request that is
+// being received stays, its response is the last one
+private final class HTTPConnectionShutdownHandler: ChannelInboundHandler {
+    typealias InboundIn = HTTPServerRequestPart
+
+    private var isReceivingRequest = false
+
+
+    func channelRead(context: ChannelHandlerContext, data: NIOAny) {
+        switch unwrapInboundIn(data) {
+            case .head:
+                isReceivingRequest = true
+            case .body:
+                break
+            case .end:
+                isReceivingRequest = false
+        }
+        context.fireChannelRead(data)
+    }
+
+
+    func userInboundEventTriggered(context: ChannelHandlerContext, event: Any) {
+        if event is HTTPConnections.ShutdownEvent && !isReceivingRequest {
+            context.fireUserInboundEventTriggered(ChannelEvent.inputClosed)
+        }
+        else {
+            context.fireUserInboundEventTriggered(event)
         }
     }
 }
