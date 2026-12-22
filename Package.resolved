@@ -1,15 +1,6 @@
 {
-  "originHash" : "67d9dabc71b3892827254eb449642173dff54ff9df681a52ba8786a6b2831f9c",
+  "originHash" : "03ca23414e93abf1a2f2ddec08389e23a7ada37d4c4b635c567c8aa1a8827db6",
   "pins" : [
-    {
-      "identity" : "async-kit",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/vapor/async-kit.git",
-      "state" : {
-        "revision" : "6bbb83cbf9d886623a967a965c8fb1b73e6566f9",
-        "version" : "1.22.0"
-      }
-    },
     {
       "identity" : "mysql-nio",
       "kind" : "remoteSourceControl",

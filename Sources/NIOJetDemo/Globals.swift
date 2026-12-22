@@ -18,8 +18,7 @@ final class Globals: HTTPServerGlobals {
     let maxHTTPBody: Int
 
     // Demo project-sepcific globals
-    // AsyncKit's pool guards its state with a lock but isn't marked Sendable
-    nonisolated(unsafe) let dbPool: EventLoopGroupConnectionPool<MySQLConnectionSource>
+    let dbPool: MySQLConnectionPool
 
 
     init(path: String) throws {
@@ -37,15 +36,12 @@ final class Globals: HTTPServerGlobals {
 
         self.maxHTTPBody = file["main", "max_http_body", 1_000_000]
 
-        // NB: the number of connections per event loop is 1 by default; can be changed below
-        // The pool must be on the server's event loops (NIO's singleton group): withDBConnection() picks it by the request's event loop
-        let source = MySQLConnectionSource(configuration: file.dbConfig(section: "db_main"))
-        self.dbPool = EventLoopGroupConnectionPool(source: source, maxConnectionsPerEventLoop: 1, logger: Log.shared, on: MultiThreadedEventLoopGroup.singleton)
+        self.dbPool = MySQLConnectionPool(configuration: file.dbConfig(section: "db_main"), maxConnections: file["db_main", "max_connections", 8], logger: Log.shared)
     }
 
 
     func shutdown() async {
-        try? await dbPool.shutdownAsync()
+        await dbPool.shutdown()
     }
 
 

@@ -10,3 +10,4 @@ host = 127.0.0.1
 database = niojet_demo
 user = niojet_user
 password = niojet_pw
+# max_connections = 8

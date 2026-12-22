@@ -5,29 +5,12 @@
 //  Created by Hovik Melikyan on 09.03.24.
 //
 
-import Foundation
+import Synchronization
 import MySQLNIO
-import AsyncKit
 
 
-//  Based on MySQLKit's MySQLConnectionSource
-
-
-public extension EventLoopGroupConnectionPool<MySQLConnectionSource> {
-
-    // Convenience shortcut
-    func withDBConnection<Result>(eventLoop: EventLoop, _ closure: @escaping (MySQLConnectionSource.Connection) async throws -> Result) async throws -> Result {
-        try await pool(for: eventLoop).withConnection { conn in
-            eventLoop.makeFutureWithTask {
-                try await closure(conn)
-            }
-        }.get()
-    }
-}
-
-
-public struct MySQLConfiguration {
-    public let address: () throws -> SocketAddress
+public struct MySQLConfiguration: Sendable {
+    public let address: @Sendable () throws -> SocketAddress
     public let username: String
     public let password: String
     public let database: String?
@@ -55,31 +38,147 @@ public struct MySQLConfiguration {
 }
 
 
-extension MySQLConnection: @retroactive ConnectionPoolItem { }
+public final class MySQLConnectionPool: Sendable {
 
-
-public struct MySQLConnectionSource: ConnectionPoolSource {
-    public let configuration: MySQLConfiguration
-
-    public init(configuration: MySQLConfiguration) {
+    public init(configuration: MySQLConfiguration, maxConnections: Int, logger: Logger) {
+        precondition(maxConnections > 0, "maxConnections must be positive")
         self.configuration = configuration
+        self.maxConnections = maxConnections
+        self.logger = logger
     }
 
-    public func makeConnection(logger: Logger, on eventLoop: EventLoop) -> EventLoopFuture<MySQLConnection> {
-        let address: SocketAddress
-        do {
-            address = try configuration.address()
-        } catch {
-            return eventLoop.makeFailedFuture(error)
+
+    public func withConnection<Result>(_ closure: (MySQLConnection) async throws -> Result) async throws -> Result {
+        let connection = try await lease()
+        defer {
+            release(connection)
         }
-        return MySQLConnection.connect(
-            to: address,
-            username: configuration.username,
-            database: configuration.database ?? self.configuration.username,
-            password: configuration.password,
-            tlsConfiguration: configuration.tlsConfiguration,
-            logger: logger,
-            on: eventLoop
-        )
+        return try await closure(connection)
     }
+
+
+    // Connections in use are closed when they come back
+    public func shutdown() async {
+        let (idle, waiters) = state.withLock { state in
+            state.isShutdown = true
+            defer {
+                state.idle = []
+                state.waiters = []
+            }
+            return (state.idle, state.waiters)
+        }
+        for waiter in waiters {
+            waiter.continuation.resume(throwing: MySQLError.closed)
+        }
+        for connection in idle {
+            try? await connection.close().get()
+        }
+    }
+
+
+    // MARK: - private part
+
+    private func lease() async throws -> MySQLConnection {
+        let id = lastWaiterID.add(1, ordering: .relaxed).newValue
+        let idle: MySQLConnection? = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                state.withLock { state in
+                    if state.isShutdown {
+                        continuation.resume(throwing: MySQLError.closed)
+                    }
+                    else if Task.isCancelled {
+                        continuation.resume(throwing: CancellationError())
+                    }
+                    else if let connection = state.idle.popLast() {
+                        continuation.resume(returning: connection)
+                    }
+                    else if state.connectionCount < maxConnections {
+                        state.connectionCount += 1
+                        continuation.resume(returning: nil)
+                    }
+                    else {
+                        state.waiters.append((id, continuation))
+                    }
+                }
+            }
+        } onCancel: {
+            let waiter = state.withLock { state in
+                state.waiters
+                    .firstIndex { $0.id == id }
+                    .map { state.waiters.remove(at: $0) }
+            }
+            waiter?.continuation.resume(throwing: CancellationError())
+        }
+        if let idle {
+            if !idle.isClosed {
+                return idle
+            }
+            logger.warning("MySQL connection closed while idle, opening a new one")
+        }
+        do {
+            return try await connect()
+        }
+        catch {
+            logger.error("MySQL connect failed: \(error)")
+            release(nil)
+            throw error
+        }
+    }
+
+
+    private func release(_ connection: MySQLConnection?) {
+        let open = connection.flatMap { $0.isClosed ? nil : $0 }
+        if connection != nil, open == nil {
+            logger.warning("MySQL connection closed while in use")
+        }
+        let (waiter, isShutdown): (Waiter?, Bool) = state.withLock { state in
+            if state.isShutdown {
+                return (nil, true)
+            }
+            if !state.waiters.isEmpty {
+                return (state.waiters.removeFirst(), false)
+            }
+            if let open {
+                state.idle.append(open)
+            }
+            else {
+                state.connectionCount -= 1
+            }
+            return (nil, false)
+        }
+        waiter?.continuation.resume(returning: open)
+        if isShutdown, let open {
+            // Held until closed: the driver asserts that in its deinit
+            open.close().whenComplete { _ in _ = open }
+        }
+    }
+
+
+    private func connect() async throws -> MySQLConnection {
+        let address = try configuration.address()
+        let eventLoop = MultiThreadedEventLoopGroup.singleton.any()
+        // On the event loop, or the server's greeting can arrive before the driver's handlers are in place
+        return try await eventLoop
+            .flatSubmit { [configuration, logger] in
+                MySQLConnection.connect(to: address, username: configuration.username, database: configuration.database ?? configuration.username, password: configuration.password, tlsConfiguration: configuration.tlsConfiguration, enforceTLS: true, logger: logger, on: eventLoop)
+            }
+            .get()
+    }
+
+
+    // A waiter resumed with nil opens a connection of its own: `connectionCount` already includes it
+    private typealias Waiter = (id: Int, continuation: CheckedContinuation<MySQLConnection?, any Error>)
+
+    private struct State {
+        var idle: [MySQLConnection] = []
+        var waiters: [Waiter] = []
+        var connectionCount = 0
+        var isShutdown = false
+    }
+
+    private let configuration: MySQLConfiguration
+    private let maxConnections: Int
+    private let logger: Logger
+    private let state = Mutex(State())
+    private let lastWaiterID = Atomic(0)
 }

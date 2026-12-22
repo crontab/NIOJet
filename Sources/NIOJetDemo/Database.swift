@@ -13,7 +13,7 @@ import MySQLNIOEx
 extension HTTPRequest<Globals> {
 
     // Convenience shortcut for request handlers
-    func withDBConnection<Result>(_ closure: @escaping (MySQLConnectionSource.Connection) async throws -> Result) async throws -> Result {
-        try await globals.dbPool.withDBConnection(eventLoop: eventLoop, closure)
+    func withDBConnection<Result>(_ closure: (MySQLConnection) async throws -> Result) async throws -> Result {
+        try await globals.dbPool.withConnection(closure)
     }
 }
