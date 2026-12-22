@@ -16,6 +16,7 @@ public struct MySQLConfiguration: Sendable {
     public let database: String?
     public let tlsConfiguration: TLSConfiguration?
 
+    // TCP only: over a Unix socket mysql-nio 1.10.0 crashes the process when mysqld shuts down with a statement in flight, and cannot log in a caching_sha2_password account after a mysqld restart
     public init(hostname: String, port: Int = 3306, username: String, password: String, database: String? = nil, tlsConfiguration: TLSConfiguration? = .makeClientConfiguration()) {
         self.address = {
             try SocketAddress.makeAddressResolvingHost(hostname, port: port)
@@ -24,16 +25,6 @@ public struct MySQLConfiguration: Sendable {
         self.database = database
         self.password = password
         self.tlsConfiguration = tlsConfiguration
-    }
-
-    public init(unixDomainSocketPath: String, username: String, password: String, database: String? = nil) {
-        self.address = {
-            try SocketAddress.init(unixDomainSocketPath: unixDomainSocketPath)
-        }
-        self.username = username
-        self.password = password
-        self.database = database
-        self.tlsConfiguration = nil
     }
 }
 

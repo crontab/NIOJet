@@ -72,13 +72,6 @@ private extension ConfigFile {
                 database: self[section, "database", ""],
                 tlsConfiguration: nil)
         }
-        else if let dbSocket = self[section, "socket"] {
-            return MySQLConfiguration(
-                unixDomainSocketPath: self.resolvePath(dbSocket),
-                username: self[section, "user", ""],
-                password: self[section, "password", ""],
-                database: self[section, "database", ""])
-        }
         else {
             fatalError("DB configuration is not defined in the config file")
         }
