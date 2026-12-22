@@ -41,7 +41,7 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
 
     /// Adds a POST route that assumes the request body should contain a JSON object of type `type`
     @discardableResult
-    public func post<T: Decodable>(path: String, type: T.Type, callback: @escaping @Sendable (_ request: HTTPRequest<Globals>, _ object: T) async throws -> Encodable) -> Self {
+    public func post<T: Decodable & Sendable>(path: String, type: T.Type, callback: @escaping @Sendable (_ request: HTTPRequest<Globals>, _ object: T) async throws -> Encodable) -> Self {
         router.add(method: .POST, path: path, callback: .jsonBody(type: type, callback: { try await callback($0, $1 as! T) } ))
         return self
     }
@@ -49,7 +49,7 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
 
     /// Adds a PUT route that assumes the request body should contain a JSON object of type `type`
     @discardableResult
-    public func put<T: Decodable>(path: String, type: T.Type, callback: @escaping @Sendable (_ request: HTTPRequest<Globals>, _ object: T) async throws -> Encodable) -> Self {
+    public func put<T: Decodable & Sendable>(path: String, type: T.Type, callback: @escaping @Sendable (_ request: HTTPRequest<Globals>, _ object: T) async throws -> Encodable) -> Self {
         router.add(method: .PUT, path: path, callback: .jsonBody(type: type, callback: { try await callback($0, $1 as! T) } ))
         return self
     }
@@ -57,7 +57,7 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
 
     /// Adds a PATCH route that assumes the request body should contain a JSON object of type `type`
     @discardableResult
-    public func patch<T: Decodable>(path: String, type: T.Type, callback: @escaping @Sendable (_ request: HTTPRequest<Globals>, _ object: T) async throws -> Encodable) -> Self {
+    public func patch<T: Decodable & Sendable>(path: String, type: T.Type, callback: @escaping @Sendable (_ request: HTTPRequest<Globals>, _ object: T) async throws -> Encodable) -> Self {
         router.add(method: .PATCH, path: path, callback: .jsonBody(type: type, callback: { try await callback($0, $1 as! T) } ))
         return self
     }

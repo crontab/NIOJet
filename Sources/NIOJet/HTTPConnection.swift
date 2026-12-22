@@ -2,7 +2,7 @@ import NIO
 import NIOHTTP1
 
 
-struct HTTPConnection<Globals: HTTPServerGlobals> {
+struct HTTPConnection<Globals: HTTPServerGlobals>: Sendable {
 
     private let asyncChannel: NIOAsyncChannel<HTTPServerRequestPart, Never>
     private let router: HTTPRouter<Globals>

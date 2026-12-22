@@ -10,14 +10,14 @@ import NIO
 import NIOHTTP1
 
 
-struct HTTPRouter<Globals: HTTPServerGlobals> {
+struct HTTPRouter<Globals: HTTPServerGlobals>: Sendable {
 
     enum Callback {
         typealias GetCallback = @Sendable (_ request: HTTPRequest<Globals>) async throws -> Encodable
         typealias JSONCallback = @Sendable (_ request: HTTPRequest<Globals>, _ object: Decodable) async throws -> Encodable
 
         case get(callback: GetCallback)
-        case jsonBody(type: Decodable.Type, callback: JSONCallback)
+        case jsonBody(type: (Decodable & Sendable).Type, callback: JSONCallback)
     }
 
 
