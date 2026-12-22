@@ -125,7 +125,8 @@ public final class MySQLConnectionPool: Sendable {
         catch {
             logger.error("MySQL connect failed: \(error)")
             release(nil)
-            throw MySQLConnectionPoolError.connectFailed(error)
+            // A MySQLError is MySQL's own refusal (wrong password, unknown database), not an outage: a retry would not help
+            throw error is MySQLError ? error : MySQLConnectionPoolError.connectFailed(error)
         }
     }
 
