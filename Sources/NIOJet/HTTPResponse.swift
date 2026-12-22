@@ -110,6 +110,11 @@ public struct ErrorResponse: Encodable, LocalizedError {
         Log.error("Not implemented, \(message ?? "-")")
         return Self(status: 501, code: "not_implemented", message: message ?? "Feature not implemented yet")
     }
+
+
+    public static func serviceUnavailable(message: String? = nil) -> ErrorResponse {
+        Self(status: 503, code: "service_unavailable", message: message)
+    }
 }
 
 

@@ -29,12 +29,20 @@ public struct MySQLConfiguration: Sendable {
 }
 
 
+public enum MySQLConnectionPoolError: Error {
+    case waitTimeout
+    case connectFailed(any Error)
+}
+
+
 public final class MySQLConnectionPool: Sendable {
 
-    public init(configuration: MySQLConfiguration, maxConnections: Int, logger: Logger) {
+    public init(configuration: MySQLConfiguration, maxConnections: Int, waitTimeout: Duration = .seconds(3), connectTimeout: Duration = .seconds(3), logger: Logger) {
         precondition(maxConnections > 0, "maxConnections must be positive")
         self.configuration = configuration
         self.maxConnections = maxConnections
+        self.waitTimeout = waitTimeout
+        self.connectTimeout = connectTimeout
         self.logger = logger
     }
 
@@ -71,6 +79,10 @@ public final class MySQLConnectionPool: Sendable {
 
     private func lease() async throws -> MySQLConnection {
         let id = lastWaiterID.add(1, ordering: .relaxed).newValue
+        var waitTimeoutTask: Task<Void, any Error>?
+        defer {
+            waitTimeoutTask?.cancel()
+        }
         let idle: MySQLConnection? = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 state.withLock { state in
@@ -89,16 +101,17 @@ public final class MySQLConnectionPool: Sendable {
                     }
                     else {
                         state.waiters.append((id, continuation))
+                        waitTimeoutTask = Task {
+                            try await Task.sleep(for: waitTimeout)
+                            guard let waiter = removeWaiter(id) else { return }
+                            logger.error("No free MySQL connection after \(waitTimeout)")
+                            waiter.continuation.resume(throwing: MySQLConnectionPoolError.waitTimeout)
+                        }
                     }
                 }
             }
         } onCancel: {
-            let waiter = state.withLock { state in
-                state.waiters
-                    .firstIndex { $0.id == id }
-                    .map { state.waiters.remove(at: $0) }
-            }
-            waiter?.continuation.resume(throwing: CancellationError())
+            removeWaiter(id)?.continuation.resume(throwing: CancellationError())
         }
         if let idle {
             if !idle.isClosed {
@@ -112,7 +125,16 @@ public final class MySQLConnectionPool: Sendable {
         catch {
             logger.error("MySQL connect failed: \(error)")
             release(nil)
-            throw error
+            throw MySQLConnectionPoolError.connectFailed(error)
+        }
+    }
+
+
+    private func removeWaiter(_ id: Int) -> Waiter? {
+        state.withLock { state in
+            state.waiters
+                .firstIndex { $0.id == id }
+                .map { state.waiters.remove(at: $0) }
         }
     }
 
@@ -148,10 +170,23 @@ public final class MySQLConnectionPool: Sendable {
     private func connect() async throws -> MySQLConnection {
         let address = try configuration.address()
         let eventLoop = MultiThreadedEventLoopGroup.singleton.any()
+        let timeout = TimeAmount(connectTimeout)
         // On the event loop, or the server's greeting can arrive before the driver's handlers are in place
         return try await eventLoop
             .flatSubmit { [configuration, logger] in
-                MySQLConnection.connect(to: address, username: configuration.username, database: configuration.database ?? configuration.username, password: configuration.password, tlsConfiguration: configuration.tlsConfiguration, enforceTLS: true, logger: logger, on: eventLoop)
+                let connecting = MySQLConnection.connect(to: address, username: configuration.username, database: configuration.database ?? configuration.username, password: configuration.password, tlsConfiguration: configuration.tlsConfiguration, enforceTLS: true, logger: logger, on: eventLoop)
+                let promise = eventLoop.makePromise(of: MySQLConnection.self)
+                connecting.cascade(to: promise)
+                eventLoop.scheduleTask(in: timeout) {
+                    promise.fail(ChannelError.connectTimeout(timeout))
+                }
+                // mysql-nio can leave a connect pending for good; a connection that arrives after the timeout is closed
+                promise.futureResult.whenFailure { _ in
+                    connecting.whenSuccess { connection in
+                        connection.close().whenComplete { _ in _ = connection }
+                    }
+                }
+                return promise.futureResult
             }
             .get()
     }
@@ -169,6 +204,8 @@ public final class MySQLConnectionPool: Sendable {
 
     private let configuration: MySQLConfiguration
     private let maxConnections: Int
+    private let waitTimeout: Duration
+    private let connectTimeout: Duration
     private let logger: Logger
     private let state = Mutex(State())
     private let lastWaiterID = Atomic(0)

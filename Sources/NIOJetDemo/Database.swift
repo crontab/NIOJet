@@ -14,6 +14,11 @@ extension HTTPRequest<Globals> {
 
     // Convenience shortcut for request handlers
     func withDBConnection<Result>(_ closure: (MySQLConnection) async throws -> Result) async throws -> Result {
-        try await globals.dbPool.withConnection(closure)
+        do {
+            return try await globals.dbPool.withConnection(closure)
+        }
+        catch is MySQLConnectionPoolError {
+            throw ErrorResponse.serviceUnavailable()
+        }
     }
 }
