@@ -177,11 +177,18 @@ public final class MySQLConnectionPool: Sendable {
             .flatSubmit { [configuration, logger] in
                 let connecting = MySQLConnection.connect(to: address, username: configuration.username, database: configuration.database ?? configuration.username, password: configuration.password, tlsConfiguration: configuration.tlsConfiguration, enforceTLS: true, logger: logger, on: eventLoop)
                 let promise = eventLoop.makePromise(of: MySQLConnection.self)
-                connecting.cascade(to: promise)
+                // mysql-nio reads and writes dates as UTC whatever the session's time zone is
+                connecting
+                    .flatMap { connection in
+                        connection
+                            .simpleQuery("SET time_zone = '+00:00', NAMES utf8mb4")
+                            .map { _ in connection }
+                    }
+                    .cascade(to: promise)
                 eventLoop.scheduleTask(in: timeout) {
                     promise.fail(ChannelError.connectTimeout(timeout))
                 }
-                // mysql-nio can leave a connect pending for good; a connection that arrives after the timeout is closed
+                // mysql-nio can leave a connect pending for good; a connection that arrives after the timeout, or whose session statement failed, is closed
                 promise.futureResult.whenFailure { _ in
                     connecting.whenSuccess { connection in
                         connection.close().whenComplete { _ in _ = connection }
