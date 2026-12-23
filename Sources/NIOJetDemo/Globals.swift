@@ -36,7 +36,7 @@ final class Globals: HTTPServerGlobals {
 
         self.maxHTTPBody = file["main", "max_http_body", 1_000_000]
 
-        self.dbPool = MySQLConnectionPool(configuration: file.dbConfig(section: "db_main"), maxConnections: file["db_main", "max_connections", 8], logger: Log.shared)
+        self.dbPool = try MySQLConnectionPool(configuration: file.dbConfig(section: "db_main"), maxConnections: file["db_main", "max_connections", 8], logger: Log.shared)
     }
 
 
@@ -62,7 +62,7 @@ final class Globals: HTTPServerGlobals {
 
 private extension ConfigFile {
 
-    func dbConfig(section: String) -> MySQLConfiguration {
+    func dbConfig(section: String) throws -> MySQLConfiguration {
         if let dbHost = self[section, "host"] {
             return MySQLConfiguration(
                 hostname: dbHost,
@@ -73,7 +73,7 @@ private extension ConfigFile {
                 tlsConfiguration: nil)
         }
         else {
-            fatalError("DB configuration is not defined in the config file")
+            throw ServerError.config(message: "DB configuration is not defined in the config file")
         }
     }
 }
