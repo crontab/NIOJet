@@ -58,7 +58,13 @@ public extension MySQLConnection {
             return result
         }
         catch {
-            try await simpleQuery("ROLLBACK")
+            do {
+                try await simpleQuery("ROLLBACK")
+            }
+            catch {
+                // Its transaction may still be open: close, so that the pool drops it
+                try? await close().get()
+            }
             throw error
         }
     }
