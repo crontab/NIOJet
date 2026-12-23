@@ -50,3 +50,8 @@ public struct MySQLQuery: ExpressibleByStringInterpolation, StringInterpolationP
     private(set) var sql = ""
     private(set) var binds: [MySQLData] = []
 }
+
+
+public enum MySQLQueryError: Error {
+    case tooLarge
+}

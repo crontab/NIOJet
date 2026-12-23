@@ -44,6 +44,7 @@ public extension MySQLConnection {
 
 
     func simpleQuery(_ sql: String) async throws -> Void {
+        try checkSize(sql.utf8.count)
         _ = try await onEventLoop { $0.simpleQuery(sql) }
     }
 
@@ -88,13 +89,24 @@ public extension MySQLConnectionPool {
 private extension MySQLConnection {
 
     func run(_ query: MySQLQuery) async throws -> (rows: [MySQLRow], lastInsertID: Int, affectedRows: Int) {
-        try await onEventLoop { connection in
+        // 8 bytes a value for what mysql-nio adds to it: its type, its NULL bit, its length
+        try checkSize(query.binds.reduce(query.sql.utf8.count) { $0 + 8 + ($1.buffer?.readableBytes ?? 0) })
+        return try await onEventLoop { connection in
             let metadata = NIOLoopBoundBox<MySQLQueryMetadata?>(nil, eventLoop: connection.eventLoop)
             return connection
                 .query(query.sql, query.binds, onMetadata: { metadata.value = $0 })
                 .map { rows in
                     (rows, metadata.value?.lastInsertID.map { Int($0) } ?? 0, Int(metadata.value?.affectedRows ?? 0))
                 }
+        }
+    }
+
+
+    // mysql-nio does not split a packet of 16 MB and more as the protocol requires: MySQL takes the rest of the statement for commands of their own
+    func checkSize(_ size: Int) throws {
+        guard size < 16_000_000 else {
+            logger.error("MySQL statement of \(size) bytes refused: the limit is 16 MB")
+            throw MySQLQueryError.tooLarge
         }
     }
 
