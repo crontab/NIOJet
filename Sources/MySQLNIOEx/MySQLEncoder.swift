@@ -12,8 +12,6 @@ public struct MySQLEncoderResult {
     public fileprivate(set) var names: [String] = []
     public fileprivate(set) var values: [MySQLData] = []
 
-    public var nameList: String { names.joined(separator: ", ") }
-    public var paramList: String { names.map { _ in "?" }.joined(separator: ", ") }
     public var assignments: String { names.map { "`\($0)` = ?" }.joined(separator: ", ") }
 
     public var isEmpty: Bool { names.isEmpty }
