@@ -70,6 +70,10 @@ extension MySQLData {
         guard (-62_167_219_200 ..< 253_402_300_800).contains(date.timeIntervalSince1970) else {
             throw MySQLQueryError.dateOutOfRange
         }
-        self.init(date: date)
+        // mysql-nio gets the fraction of a second wrong before 1970, so it is given whole seconds and the microsecond is set here
+        let seconds = date.timeIntervalSince1970.rounded(.down)
+        var time = MySQLTime(date: Date(timeIntervalSince1970: seconds))
+        time.microsecond = UInt32((date.timeIntervalSince1970 - seconds) * 1_000_000)
+        self.init(time: time)
     }
 }
