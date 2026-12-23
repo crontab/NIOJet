@@ -141,7 +141,7 @@ private struct KeyedContainer<Key: CodingKey>: KeyedEncodingContainerProtocol {
         var result: MySQLData
         switch value {
             case let date as Date:
-                result = .init(date: date)
+                result = try .init(checkedDate: date)
             case let decimal as Decimal:
                 result = .init(decimal: decimal)
             case let data as Data:
@@ -230,7 +230,7 @@ private struct SingleValueContainer: SingleValueEncodingContainer {
         // The specialized encode() methods aren't called for some reason, so we have to do all the work here:
         // TODO: is there a better way to do this?
         switch value {
-            case let value as Date: setResult(.init(date: value))
+            case let value as Date: setResult(try .init(checkedDate: value))
             case let value as Decimal: setResult(.init(decimal: value))
             case let value as Data: setResult(.init(data: value))
             case let value as Bool: setResult(.init(bool: value))

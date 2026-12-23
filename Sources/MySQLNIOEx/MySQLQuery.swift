@@ -1,3 +1,4 @@
+import Foundation
 import MySQLNIO
 
 
@@ -28,6 +29,10 @@ public struct MySQLQuery: ExpressibleByStringInterpolation, StringInterpolationP
         appendInterpolation(value.map { MySQLData(type: .longlong, buffer: ByteBuffer(integer: UInt64($0), endianness: .little), isUnsigned: true) })
     }
 
+    public mutating func appendInterpolation(_ value: Date?) throws {
+        appendInterpolation(try value.map { try MySQLData(checkedDate: $0) })
+    }
+
     public mutating func appendInterpolation(_ value: Substring?) {
         appendInterpolation(value.map { String($0) })
     }
@@ -54,4 +59,17 @@ public struct MySQLQuery: ExpressibleByStringInterpolation, StringInterpolationP
 
 public enum MySQLQueryError: Error {
     case tooLarge
+    case dateOutOfRange
+}
+
+
+extension MySQLData {
+
+    // MySQL holds the years 0 to 9999; outside of them mysql-nio can stop the process
+    init(checkedDate date: Date) throws {
+        guard (-62_167_219_200 ..< 253_402_300_800).contains(date.timeIntervalSince1970) else {
+            throw MySQLQueryError.dateOutOfRange
+        }
+        self.init(date: date)
+    }
 }
