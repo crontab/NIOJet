@@ -219,7 +219,7 @@ private struct KeyedContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
 
     private func typeMismatch(_ type: Any.Type, key: Key, data: MySQLData) -> DecodingError {
         DecodingError.typeMismatch(type, .init(
-            codingPath: codingPath + [key], debugDescription: "Expected to decode \(type) but found '\(data.description)' instead."
+            codingPath: codingPath + [key], debugDescription: "Expected to decode \(type) but found \(data.typeName) instead."
         ))
     }
 
@@ -333,7 +333,7 @@ private struct SingleValueContainer: SingleValueDecodingContainer {
 
     private func typeMismatch(_ type: Any.Type, data: MySQLData) -> DecodingError {
         DecodingError.typeMismatch(type, .init(
-            codingPath: codingPath, debugDescription: "Expected to decode \(type) but found '\(data.description)' instead."
+            codingPath: codingPath, debugDescription: "Expected to decode \(type) but found \(data.typeName) instead."
         ))
     }
 
@@ -348,6 +348,11 @@ private struct SingleValueContainer: SingleValueDecodingContainer {
 // MARK: -
 
 private extension MySQLData {
+
+    // mysql-nio's description stops the process for a BIGINT UNSIGNED above Int.max and for a BIT other than 0 and 1
+    var typeName: String {
+        buffer == nil ? "NULL" : "\(type)"
+    }
 
     func json<Value>(as type: Value.Type, decoder: JSONDecoder) throws -> Value? where Value: Decodable {
         guard self.type == .json else {
