@@ -118,7 +118,7 @@ private struct KeyedContainer<Key: CodingKey>: KeyedEncodingContainerProtocol {
     }
 
     mutating func encode(_ value: UInt, forKey key: Key) throws {
-        impl.result.append(name: key.stringValue, value: .init(int: Int(value)))
+        impl.result.append(name: key.stringValue, value: .init(unsigned: value))
     }
 
     mutating func encode(_ value: UInt8, forKey key: Key) throws {
@@ -134,7 +134,7 @@ private struct KeyedContainer<Key: CodingKey>: KeyedEncodingContainerProtocol {
     }
 
     mutating func encode(_ value: UInt64, forKey key: Key) throws {
-        throw EncodingError.invalidValue(value, .init(codingPath: codingPath + [key], debugDescription: "Unsigned 64-bit integers are not supported"))
+        impl.result.append(name: key.stringValue, value: .init(unsigned: value))
     }
 
     mutating func encode<T: Encodable>(_ value: T, forKey key: Key) throws {
@@ -245,8 +245,8 @@ private struct SingleValueContainer: SingleValueEncodingContainer {
             case let value as UInt8: setResult(.init(int: Int(value)))
             case let value as UInt16: setResult(.init(int: Int(value)))
             case let value as UInt32: setResult(.init(int: Int(value)))
-            case let value as UInt64:
-                throw EncodingError.invalidValue(value, .init(codingPath: codingPath, debugDescription: "Unsigned 64-bit integers are not supported"))
+            case let value as UInt: setResult(.init(unsigned: value))
+            case let value as UInt64: setResult(.init(unsigned: value))
             default:
                 setResult(try impl.encodeJSON(value))
         }

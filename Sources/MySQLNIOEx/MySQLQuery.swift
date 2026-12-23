@@ -24,9 +24,8 @@ public struct MySQLQuery: ExpressibleByStringInterpolation, StringInterpolationP
         binds.append(value?.mysqlData ?? .null)
     }
 
-    // mysql-nio converts an integer through Int, which stops the process for an unsigned one above Int.max
     public mutating func appendInterpolation(_ value: (some UnsignedInteger & MySQLDataConvertible)?) {
-        appendInterpolation(value.map { MySQLData(type: .longlong, buffer: ByteBuffer(integer: UInt64($0), endianness: .little), isUnsigned: true) })
+        appendInterpolation(value.map { MySQLData(unsigned: $0) })
     }
 
     public mutating func appendInterpolation(_ value: Date?) throws {
@@ -75,5 +74,10 @@ extension MySQLData {
         var time = MySQLTime(date: Date(timeIntervalSince1970: seconds))
         time.microsecond = UInt32((date.timeIntervalSince1970 - seconds) * 1_000_000)
         self.init(time: time)
+    }
+
+    // mysql-nio converts an integer through Int, which stops the process for an unsigned one above Int.max
+    init(unsigned value: some UnsignedInteger) {
+        self.init(type: .longlong, buffer: ByteBuffer(integer: UInt64(value), endianness: .little), isUnsigned: true)
     }
 }
