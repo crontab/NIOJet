@@ -86,11 +86,11 @@ public final class ConfigFile: Sendable {
         let execPath = URL(fileURLWithPath: exec, relativeTo: pwd)
         var comps = execPath.pathComponents.dropLast(2) // drop the executable name and its directory, typically `bin`
         if comps.isEmpty { // root directory?
-            comps = [""]
+            comps = ["/"]
         }
         let rootIndex = comps.firstIndex(of: ".build") ?? comps.endIndex // see if we are in Swift's build directory
         let path = comps[0..<rootIndex] + ["etc", named]
-        return path.joined(separator: "/")
+        return NSString.path(withComponents: Array(path))
     }
 
 
