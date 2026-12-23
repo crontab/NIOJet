@@ -21,4 +21,14 @@ extension HTTPRequest<Globals> {
             throw ErrorResponse.serviceUnavailable()
         }
     }
+
+
+    func withDBTransaction<Result>(_ closure: (MySQLConnection) async throws -> Result) async throws -> Result {
+        do {
+            return try await globals.dbPool.withTransaction(closure)
+        }
+        catch is MySQLConnectionPoolError {
+            throw ErrorResponse.serviceUnavailable()
+        }
+    }
 }
