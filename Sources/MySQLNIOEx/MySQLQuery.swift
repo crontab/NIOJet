@@ -19,13 +19,9 @@ public struct MySQLQuery: ExpressibleByStringInterpolation, StringInterpolationP
         sql += literal
     }
 
-    public mutating func appendInterpolation(_ value: (some MySQLDataConvertible)?) {
+    public mutating func appendInterpolation(_ value: (some MySQLQueryValue)?) {
         sql += "?"
         binds.append(value?.mysqlData ?? .null)
-    }
-
-    public mutating func appendInterpolation(_ value: (some UnsignedInteger & MySQLDataConvertible)?) {
-        appendInterpolation(value.map { MySQLData(unsigned: $0) })
     }
 
     public mutating func appendInterpolation(_ value: Date?) throws {
@@ -34,6 +30,19 @@ public struct MySQLQuery: ExpressibleByStringInterpolation, StringInterpolationP
 
     public mutating func appendInterpolation(_ value: Substring?) {
         appendInterpolation(value.map { String($0) })
+    }
+
+    public mutating func appendInterpolation(_ value: Data?) {
+        appendInterpolation(value.map { MySQLData(data: $0) })
+    }
+
+    // An enum goes as its raw value
+    public mutating func appendInterpolation<T: RawRepresentable>(_ value: T?) where T.RawValue: MySQLQueryValue {
+        appendInterpolation(value?.rawValue)
+    }
+
+    public mutating func appendInterpolation(json value: (some Encodable)?) throws {
+        appendInterpolation(try value.map { try MySQLData(json: $0) })
     }
 
     public mutating func appendInterpolation(_ query: MySQLQuery) {
@@ -56,6 +65,22 @@ public struct MySQLQuery: ExpressibleByStringInterpolation, StringInterpolationP
 }
 
 
+// What a \(value) accepts. mysql-nio's own list also has the unsigned integers, which it converts through Int: above Int.max that stops the process
+public protocol MySQLQueryValue: MySQLDataConvertible { }
+extension String: MySQLQueryValue { }
+extension Int: MySQLQueryValue { }
+extension Int8: MySQLQueryValue { }
+extension Int16: MySQLQueryValue { }
+extension Int32: MySQLQueryValue { }
+extension Int64: MySQLQueryValue { }
+extension Bool: MySQLQueryValue { }
+extension Double: MySQLQueryValue { }
+extension Float: MySQLQueryValue { }
+extension Decimal: MySQLQueryValue { }
+extension UUID: MySQLQueryValue { }
+extension MySQLData: MySQLQueryValue { }
+
+
 public enum MySQLQueryError: Error {
     case tooLarge
     case dateOutOfRange
@@ -76,8 +101,9 @@ extension MySQLData {
         self.init(time: time)
     }
 
-    // mysql-nio converts an integer through Int, which stops the process for an unsigned one above Int.max
-    init(unsigned value: some UnsignedInteger) {
-        self.init(type: .longlong, buffer: ByteBuffer(integer: UInt64(value), endianness: .little), isUnsigned: true)
+    init(data: Data) {
+        var buffer = ByteBufferAllocator().buffer(capacity: data.count)
+        buffer.writeBytes(data)
+        self.init(type: .blob, format: .binary, buffer: buffer, isUnsigned: false)
     }
 }

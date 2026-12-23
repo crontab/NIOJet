@@ -167,13 +167,3 @@ private extension MySQLEncoderResult {
         values.append(value)
     }
 }
-
-
-private extension MySQLData {
-
-    init(data: Data) {
-        var buffer = ByteBufferAllocator().buffer(capacity: data.count)
-        buffer.writeBytes(data)
-        self.init(type: .blob, format: .binary, buffer: buffer, isUnsigned: false)
-    }
-}
