@@ -96,7 +96,7 @@ private extension MySQLConnection {
             return connection
                 .query(query.sql, query.binds, onMetadata: { metadata.value = $0 })
                 .map { rows in
-                    (rows, metadata.value?.lastInsertID.map { Int($0) } ?? 0, Int(metadata.value?.affectedRows ?? 0))
+                    (rows, metadata.value?.lastInsertID.flatMap { Int(exactly: $0) } ?? 0, Int(metadata.value?.affectedRows ?? 0))
                 }
         }
     }
