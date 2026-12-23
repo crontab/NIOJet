@@ -50,7 +50,7 @@ public extension MySQLConnection {
 
     // MARK: Transaction
 
-    func transaction<T>(_ closure: @escaping () async throws -> T) async throws -> T {
+    func transaction<T>(_ closure: () async throws -> T) async throws -> T {
         try await simpleQuery("START TRANSACTION")
         do {
             let result = try await closure()
@@ -66,6 +66,18 @@ public extension MySQLConnection {
                 try? await close().get()
             }
             throw error
+        }
+    }
+}
+
+
+public extension MySQLConnectionPool {
+
+    func withTransaction<Result>(_ closure: (MySQLConnection) async throws -> Result) async throws -> Result {
+        try await withConnection { connection in
+            try await connection.transaction {
+                try await closure(connection)
+            }
         }
     }
 }
