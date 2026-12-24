@@ -25,7 +25,7 @@ public extension HTTPServerGlobals {
 
 public final class HTTPServer<Globals: HTTPServerGlobals> {
 
-    /// Creates a server object and stores a config object that will be subsequently passed to each newly created HTTPHandler. The config object is opaque to the server and can be anything.
+    /// Creates a server object and stores a globals object that will be subsequently passed to each handler in its `HTTPRequest`. Apart from what `HTTPServerGlobals` requires, the globals object is opaque to the server and can be anything.
     public init(globals: Globals) {
         self.globals = globals
     }
@@ -71,7 +71,7 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
     }
 
 
-    /// Runs the service; should be called after routes are addded. Returns only after a graceful shutdown, i.e. when SIGINT or SIGTERM is received.
+    /// Runs the service; should be called after routes are added. Returns only after a graceful shutdown, i.e. when SIGINT or SIGTERM is received or the listener closes on its own.
     public func run() async throws {
         let group = MultiThreadedEventLoopGroup.singleton
         let connections = HTTPConnections()

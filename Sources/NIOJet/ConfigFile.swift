@@ -15,7 +15,7 @@ public final class ConfigFile: Sendable {
     private let dict: [String: [String: String]]
 
 
-    /// Loads a INI-formatted config file at the specified absolute file path. See also `defaultFile(named:)`
+    /// Loads a INI-formatted config file at the specified file path. See also `defaultFile(named:)`
     public init(path: String, require: Bool) throws {
         self.dict = try Self.parse(contentsOfFile: path, require: require)
         self.baseDir = URL(fileURLWithPath: path).deletingLastPathComponent().standardizedFileURL
