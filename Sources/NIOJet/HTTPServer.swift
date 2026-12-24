@@ -99,7 +99,6 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
                     connections.listen(channel)
                 }
             }
-            .childChannelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
             .childChannelOption(ChannelOptions.maxMessagesPerRead, value: 1)
             .childChannelInitializer { [router, globals] channel in
                 channel.eventLoop.makeCompletedFuture {
