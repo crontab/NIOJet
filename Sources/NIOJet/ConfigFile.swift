@@ -42,7 +42,9 @@ public final class ConfigFile: Sendable {
 
     /// Returns an int value from `section` by `name` with a specified default if not present.
     public subscript(section: String, name: String, default: Int) -> Int {
-        self[section, name].flatMap(Int.init) ?? `default`
+        get throws {
+            try self[section, name].map { try intValue($0, section: section, name: name) } ?? `default`
+        }
     }
 
 
@@ -69,7 +71,9 @@ public final class ConfigFile: Sendable {
 
     /// Returns a value as an int array from `section` by `name` with a specified default if not present.
     public subscript(section: String, name: String, default: [Int]) -> [Int] {
-        self[section, name]?.split(separator: ",").compactMap { Int($0.trimmed()) } ?? `default`
+        get throws {
+            try self[section, name]?.split(separator: ",").map { try intValue($0.trimmed(), section: section, name: name) } ?? `default`
+        }
     }
 
 
@@ -148,6 +152,14 @@ public final class ConfigFile: Sendable {
     }
 
 
+    private func intValue(_ value: String, section: String, name: String) throws -> Int {
+        guard let result = Int(value) else {
+            throw ConfigFileError.invalidNumber(section: section, name: name)
+        }
+        return result
+    }
+
+
     private static let trueValues = ["true", "yes", "1"]
     private static let falseValues = ["false", "no", "0"]
 }
@@ -158,6 +170,7 @@ public enum ConfigFileError: LocalizedError {
     case couldNotOpen(path: String, error: Error)
     case invalidSectionHeader(path: String, lineNumber: Int)
     case invalidDefinition(path: String, lineNumber: Int)
+    case invalidNumber(section: String, name: String)
 
     public var errorDescription: String? {
         switch self {
@@ -167,6 +180,8 @@ public enum ConfigFileError: LocalizedError {
                 "Invalid section header - \(path) line \(lineNumber)"
             case .invalidDefinition(let path, let lineNumber):
                 "Invalid definition - \(path) line \(lineNumber)"
+            case .invalidNumber(let section, let name):
+                "Invalid number - \(name) in [\(section)]"
         }
     }
 }

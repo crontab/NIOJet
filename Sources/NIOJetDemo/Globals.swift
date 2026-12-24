@@ -34,7 +34,7 @@ final class Globals: HTTPServerGlobals {
             self.bindAddress = try SocketAddress.makeAddressResolvingHost("localhost", port: 8080)
         }
 
-        self.maxHTTPBody = file["main", "max_http_body", 1_000_000]
+        self.maxHTTPBody = try file["main", "max_http_body", 1_000_000]
 
         self.dbPool = try MySQLConnectionPool(configuration: file.dbConfig(section: "db_main"), maxConnections: file["db_main", "max_connections", 8], logger: Log.shared)
     }
@@ -64,7 +64,7 @@ private extension ConfigFile {
 
     func dbConfig(section: String) throws -> MySQLConfiguration {
         if let dbHost = self[section, "host"] {
-            return MySQLConfiguration(
+            return try MySQLConfiguration(
                 hostname: dbHost,
                 port: self[section, "port", 3306],
                 username: self[section, "user", ""],
