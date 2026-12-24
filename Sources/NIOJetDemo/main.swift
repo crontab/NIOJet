@@ -22,6 +22,12 @@ struct Quote: Codable {
 }
 
 
+struct NewQuote: Codable {
+    var text: String
+    var author: String?
+}
+
+
 func runServer() async throws {
 #if DEBUG
     let configPath = URL(string: "../../etc/demo.conf", relativeTo: URL(fileURLWithPath: #filePath))!.path
@@ -49,6 +55,13 @@ func runServer() async throws {
                     throw ErrorResponse.notFound()
                 }
                 return quote
+            }
+        }
+
+        .post(path: "/quotes", type: NewQuote.self) { request, newQuote in
+            try await request.withDBTransaction { conn in
+                let id = try await conn.addQuote(newQuote)
+                return try await conn.getQuote(id: id)
             }
         }
 

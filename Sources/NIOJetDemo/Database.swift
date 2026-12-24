@@ -45,4 +45,9 @@ extension MySQLConnection {
     func getQuote(id: Int64) async throws -> Quote? {
         try await query(type: Quote.self, "SELECT * FROM quotes WHERE id = \(id)").first
     }
+
+
+    func addQuote(_ newQuote: NewQuote) async throws -> Int64 {
+        try await Int64(insert("INSERT INTO quotes SET \(assignments: MySQLEncoder().encode(newQuote))"))
+    }
 }
