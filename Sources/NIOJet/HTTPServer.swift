@@ -25,13 +25,11 @@ public extension HTTPServerGlobals {
 
 public final class HTTPServer<Globals: HTTPServerGlobals> {
 
-    /// Creates a server object and stores a globals object that will be subsequently passed to each handler in its `HTTPRequest`. Apart from what `HTTPServerGlobals` requires, the globals object is opaque to the server and can be anything.
     public init(globals: Globals) {
         self.globals = globals
     }
 
 
-    /// Adds a GET route
     @discardableResult
     public func get(path: String, handler: @escaping @Sendable (_ request: HTTPRequest<Globals>) async throws -> Encodable) -> Self {
         router.add(method: .GET, path: path, callback: handler)
@@ -39,7 +37,6 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
     }
 
 
-    /// Adds a POST route that assumes the request body should contain a JSON object of type `type`
     @discardableResult
     public func post<T: Decodable & Sendable>(path: String, type: T.Type, callback: @escaping @Sendable (_ request: HTTPRequest<Globals>, _ object: T) async throws -> Encodable) -> Self {
         router.add(method: .POST, path: path) { try await callback($0, $0.jsonBody(type)) }
@@ -47,7 +44,6 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
     }
 
 
-    /// Adds a PUT route that assumes the request body should contain a JSON object of type `type`
     @discardableResult
     public func put<T: Decodable & Sendable>(path: String, type: T.Type, callback: @escaping @Sendable (_ request: HTTPRequest<Globals>, _ object: T) async throws -> Encodable) -> Self {
         router.add(method: .PUT, path: path) { try await callback($0, $0.jsonBody(type)) }
@@ -55,7 +51,6 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
     }
 
 
-    /// Adds a PATCH route that assumes the request body should contain a JSON object of type `type`
     @discardableResult
     public func patch<T: Decodable & Sendable>(path: String, type: T.Type, callback: @escaping @Sendable (_ request: HTTPRequest<Globals>, _ object: T) async throws -> Encodable) -> Self {
         router.add(method: .PATCH, path: path) { try await callback($0, $0.jsonBody(type)) }
@@ -63,7 +58,6 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
     }
 
 
-    /// Adds a DELETE route
     @discardableResult
     public func delete(path: String, handler: @escaping @Sendable (_ request: HTTPRequest<Globals>) async throws -> Encodable) -> Self {
         router.add(method: .DELETE, path: path, callback: handler)
@@ -71,7 +65,6 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
     }
 
 
-    /// Runs the service; should be called after routes are added. Returns only after a graceful shutdown, i.e. when SIGINT or SIGTERM is received or the listener closes on its own.
     public func run() async throws {
         let group = MultiThreadedEventLoopGroup.singleton
         let connections = HTTPConnections()

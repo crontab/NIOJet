@@ -8,39 +8,33 @@
 import Foundation
 
 
-/// A simplified INI file parser
 public final class ConfigFile: Sendable {
 
     private let baseDir: URL
     private let dict: [String: [String: String]]
 
 
-    /// Loads a INI-formatted config file at the specified file path. See also `defaultFile(named:)`
     public init(path: String, require: Bool) throws {
         self.dict = try Self.parse(contentsOfFile: path, require: require)
         self.baseDir = URL(fileURLWithPath: path).deletingLastPathComponent().standardizedFileURL
     }
 
 
-    /// Returns an entire section as a dictionary
     public subscript(section: String) -> [String: String]? {
         dict[section]
     }
 
 
-    /// Returns a string value from `section` by `name`.
     public subscript(section: String, name: String) -> String? {
         dict[section]?[name]
     }
 
 
-    /// Returns a string value from `section` by `name` with a specified default if not present.
     public subscript(section: String, name: String, default: String) -> String {
         self[section, name] ?? `default`
     }
 
 
-    /// Returns an int value from `section` by `name` with a specified default if not present.
     public subscript(section: String, name: String, default: Int) -> Int {
         get throws {
             try self[section, name].map { try intValue($0, section: section, name: name) } ?? `default`
@@ -48,7 +42,6 @@ public final class ConfigFile: Sendable {
     }
 
 
-    /// Returns a boolean value from `section` by `name` with a specified default if not present.
     public subscript(section: String, name: String, default: Bool) -> Bool {
         guard let result = self[section, name]?.lowercased() else {
             return `default`
@@ -63,13 +56,11 @@ public final class ConfigFile: Sendable {
     }
 
 
-    /// Returns a value as a string array from `section` by `name` with a specified default if not present.
     public subscript(section: String, name: String, default: [String]) -> [String] {
         self[section, name]?.split(separator: ",").map { $0.trimmed() } ?? `default`
     }
 
 
-    /// Returns a value as an int array from `section` by `name` with a specified default if not present.
     public subscript(section: String, name: String, default: [Int]) -> [Int] {
         get throws {
             try self[section, name]?.split(separator: ",").map { try intValue($0.trimmed(), section: section, name: name) } ?? `default`
@@ -77,13 +68,11 @@ public final class ConfigFile: Sendable {
     }
 
 
-    /// Resolves a file path relative to this config file's location; returns the full path in case it's absolute.
     public func resolvePath(_ path: String) -> String {
         URL(fileURLWithPath: path, relativeTo: baseDir).path
     }
 
 
-    /// Returns a file path for the specified file name, located at `../etc/<name>` relative to the executable path.
     public static func defaultFile(named: String) -> String {
         let exec = ProcessInfo.processInfo.arguments[0]
         let pwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
