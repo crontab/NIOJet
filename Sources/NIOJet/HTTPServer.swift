@@ -141,6 +141,12 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
             // Wait forever, or until SIGINT (Ctrl-C) or SIGTERM
             Log.info("Server is running on \(globals.bindAddress.description), pid=\(getpid())")
             try await server.closeFuture.get()
+
+            // NIO closes the listener itself on an accept error it has no recovery for; without a shutdown the process would stay, refusing every connection
+            if !connections.isShuttingDown {
+                Log.error("Listener closed, shutting down the server")
+                connections.shutdown(promise: fullyShutdownPromise)
+            }
         }
 
         catch {
