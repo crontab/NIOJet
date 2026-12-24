@@ -34,7 +34,7 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
     /// Adds a GET route
     @discardableResult
     public func get(path: String, handler: @escaping @Sendable (_ request: HTTPRequest<Globals>) async throws -> Encodable) -> Self {
-        router.add(method: .GET, path: path, callback: .get(callback: handler))
+        router.add(method: .GET, path: path, callback: handler)
         return self
     }
 
@@ -42,7 +42,7 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
     /// Adds a POST route that assumes the request body should contain a JSON object of type `type`
     @discardableResult
     public func post<T: Decodable & Sendable>(path: String, type: T.Type, callback: @escaping @Sendable (_ request: HTTPRequest<Globals>, _ object: T) async throws -> Encodable) -> Self {
-        router.add(method: .POST, path: path, callback: .jsonBody(type: type, callback: { try await callback($0, $1 as! T) } ))
+        router.add(method: .POST, path: path) { try await callback($0, $0.jsonBody(type)) }
         return self
     }
 
@@ -50,7 +50,7 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
     /// Adds a PUT route that assumes the request body should contain a JSON object of type `type`
     @discardableResult
     public func put<T: Decodable & Sendable>(path: String, type: T.Type, callback: @escaping @Sendable (_ request: HTTPRequest<Globals>, _ object: T) async throws -> Encodable) -> Self {
-        router.add(method: .PUT, path: path, callback: .jsonBody(type: type, callback: { try await callback($0, $1 as! T) } ))
+        router.add(method: .PUT, path: path) { try await callback($0, $0.jsonBody(type)) }
         return self
     }
 
@@ -58,7 +58,7 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
     /// Adds a PATCH route that assumes the request body should contain a JSON object of type `type`
     @discardableResult
     public func patch<T: Decodable & Sendable>(path: String, type: T.Type, callback: @escaping @Sendable (_ request: HTTPRequest<Globals>, _ object: T) async throws -> Encodable) -> Self {
-        router.add(method: .PATCH, path: path, callback: .jsonBody(type: type, callback: { try await callback($0, $1 as! T) } ))
+        router.add(method: .PATCH, path: path) { try await callback($0, $0.jsonBody(type)) }
         return self
     }
 
@@ -66,7 +66,7 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
     /// Adds a DELETE route
     @discardableResult
     public func delete(path: String, handler: @escaping @Sendable (_ request: HTTPRequest<Globals>) async throws -> Encodable) -> Self {
-        router.add(method: .DELETE, path: path, callback: .get(callback: handler))
+        router.add(method: .DELETE, path: path, callback: handler)
         return self
     }
 
@@ -197,6 +197,33 @@ public enum ServerError: LocalizedError {
         switch self {
             case .bindFailed(let message), .config(let message):
                 message
+        }
+    }
+}
+
+
+private extension HTTPRequest {
+
+    func jsonBody<T: Decodable>(_ type: T.Type) throws -> T {
+        guard let requestData else {
+            throw ErrorResponse.badRequest(message: "Invalid request body: \(type) expected")
+        }
+        do {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            return try decoder.decode(type, from: requestData)
+        }
+        catch let error as DecodingError {
+            var descr: String
+            switch error {
+#if DEBUG
+                case .dataCorrupted(let context), .keyNotFound(_, let context), .typeMismatch(_, let context), .valueNotFound(_, let context):
+                    descr = "\(context.debugDescription) \(context.codingPath.map { $0.stringValue })"
+#endif
+                default:
+                    descr = error.localizedDescription
+            }
+            throw ErrorResponse.badRequest(message: "JSON error: \(descr)")
         }
     }
 }

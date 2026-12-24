@@ -12,16 +12,10 @@ import NIOHTTP1
 
 struct HTTPRouter<Globals: HTTPServerGlobals>: Sendable {
 
-    enum Callback {
-        typealias GetCallback = @Sendable (_ request: HTTPRequest<Globals>) async throws -> Encodable
-        typealias JSONCallback = @Sendable (_ request: HTTPRequest<Globals>, _ object: Decodable) async throws -> Encodable
-
-        case get(callback: GetCallback)
-        case jsonBody(type: (Decodable & Sendable).Type, callback: JSONCallback)
-    }
+    typealias Callback = @Sendable (_ request: HTTPRequest<Globals>) async throws -> Encodable
 
 
-    mutating func add(method: HTTPMethod, path: String, callback: Callback) {
+    mutating func add(method: HTTPMethod, path: String, callback: @escaping Callback) {
         if path.hasPrefix("/") {
             routes[method, default: MethodRoutes()].addLiteral(path, callback: callback)
         }
@@ -41,38 +35,7 @@ struct HTTPRouter<Globals: HTTPServerGlobals>: Sendable {
             }
             let (callback, matchGroups) = try match(method: requestHead.method, path: path)
             let request = HTTPRequest(globals: globals, eventLoop: eventLoop, requestHead: requestHead, requestData: requestData, requestPath: path, queryItems: queryItems, matchGroups: matchGroups)
-
-            switch callback {
-
-                case .get(let callback):
-                    return HTTPResponse(object: try await callback(request))
-
-                case .jsonBody(let type, let callback):
-                    guard let requestData else {
-                        throw ErrorResponse.badRequest(message: "Invalid request body: \(type) expected")
-                    }
-
-                    let object: Decodable
-                    do {
-                        object = try type.jsonDecode(from: requestData)
-                    }
-
-                    // JSON decoding error:
-                    catch let error as DecodingError {
-                        var descr: String
-                        switch error {
-#if DEBUG
-                            case .dataCorrupted(let context), .keyNotFound(_, let context), .typeMismatch(_, let context), .valueNotFound(_, let context):
-                                descr = "\(context.debugDescription) \(context.codingPath.map { $0.stringValue })"
-#endif
-                            default:
-                                descr = error.localizedDescription
-                        }
-                        throw ErrorResponse.badRequest(message: "JSON error: \(descr)")
-                    }
-
-                    return HTTPResponse(object: try await callback(request, object))
-            }
+            return HTTPResponse(object: try await callback(request))
         }
         // The connection closed while the handler was running: nobody to answer, nothing to report
         catch where Task.isCancelled {
@@ -106,14 +69,14 @@ struct HTTPRouter<Globals: HTTPServerGlobals>: Sendable {
         private var literals: [String: Callback] = [:]
         private var patterns: [(regex: NSRegularExpression, callback: Callback)] = []
 
-        mutating func addLiteral(_ path: String, callback: Callback) {
+        mutating func addLiteral(_ path: String, callback: @escaping Callback) {
             if literals[path] != nil {
                 fatalError("Duplicate literal path (\(path))")
             }
             literals[path] = callback
         }
 
-        mutating func addPattern(_ pattern: String, callback: Callback) {
+        mutating func addPattern(_ pattern: String, callback: @escaping Callback) {
             do {
                 let re = try NSRegularExpression(pattern: pattern)
                 if patterns.contains(where: { $0.regex.pattern == pattern }) {
@@ -157,16 +120,6 @@ private extension NSRegularExpression {
                 Range(match.range(at: index), in: path).map { path[$0] } ?? ""
             }
         }
-    }
-}
-
-
-private extension Decodable {
-
-    static func jsonDecode(from: ByteBuffer, dateDecodingStrategy: JSONDecoder.DateDecodingStrategy = .iso8601) throws -> Self {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = dateDecodingStrategy
-        return try decoder.decode(self, from: from)
     }
 }
 
