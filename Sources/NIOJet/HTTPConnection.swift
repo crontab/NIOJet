@@ -66,7 +66,7 @@ struct HTTPConnection<Globals: HTTPServerGlobals>: Sendable {
                     // MARK: END
                     case .end:
                         guard let requestHead else { return }
-                        let response = requestSize > globals.maxHTTPBody ? HTTPResponse(error: .payloadTooLarge()) : try await router.route(globals: globals, eventLoop: channel.eventLoop, requestHead: requestHead, requestData: requestData)
+                        let response = requestSize > globals.maxHTTPBody ? HTTPResponse(error: .payloadTooLarge()) : try await router.route(globals: globals, requestHead: requestHead, requestData: requestData)
                         let isKeepAlive = requestHead.isKeepAlive && !connections.isShuttingDown
                         try await write(response, version: requestHead.version, isKeepAlive: isKeepAlive)
                         guard isKeepAlive else { return }

@@ -28,13 +28,13 @@ struct HTTPRouter<Globals: HTTPServerGlobals>: Sendable {
     }
 
 
-    func route(globals: Globals, eventLoop: EventLoop, requestHead: HTTPRequestHead, requestData: ByteBuffer?) async throws -> HTTPResponse {
+    func route(globals: Globals, requestHead: HTTPRequestHead, requestData: ByteBuffer?) async throws -> HTTPResponse {
         do {
             guard let (path, queryItems) = requestHead.uri.pathAndQuery else {
                 throw ErrorResponse.badRequest(message: "Malformed request URI")
             }
             let (callback, matchGroups) = try match(method: requestHead.method, path: path)
-            let request = HTTPRequest(globals: globals, eventLoop: eventLoop, requestHead: requestHead, requestData: requestData, requestPath: path, queryItems: queryItems, matchGroups: matchGroups)
+            let request = HTTPRequest(globals: globals, requestHead: requestHead, requestData: requestData, requestPath: path, queryItems: queryItems, matchGroups: matchGroups)
             return HTTPResponse(object: try await callback(request))
         }
         // The connection closed while the handler was running: nobody to answer, nothing to report

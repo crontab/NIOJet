@@ -13,27 +13,18 @@ import NIOFoundationCompat
 
 // MARK: - HTTPResponse
 
-public struct HTTPResponse {
+struct HTTPResponse {
     private let status: Int
-    private let mime: String?
     private let object: Encodable?
 
 
-    public init(status: Int = 200, mime: String? = nil) {
+    init<T: Encodable>(status: Int = 200, object: T?) {
         self.status = status
-        self.mime = mime
-        self.object = nil
-    }
-
-
-    public init<T: Encodable>(status: Int = 200, object: T?) {
-        self.status = status
-        self.mime = "application/json"
         self.object = object
     }
 
 
-    public init(error: ErrorResponse) {
+    init(error: ErrorResponse) {
         self.init(status: error.status, object: error)
     }
 
@@ -42,9 +33,7 @@ public struct HTTPResponse {
         let body = try object?.jsonEncode(allocator: allocator)
         var head = HTTPResponseHead(version: version, status: .init(statusCode: status))
         head.headers.replaceOrAdd(name: "content-length", value: String(body?.writerIndex ?? 0))
-        mime.map {
-            head.headers.replaceOrAdd(name: "content-type", value: $0)
-        }
+        head.headers.replaceOrAdd(name: "content-type", value: "application/json")
         return (head, body)
     }
 }
@@ -134,12 +123,11 @@ public struct ErrorResponse: Encodable, LocalizedError {
 }
 
 
-public extension Encodable {
+private extension Encodable {
 
-    func jsonEncode(allocator: ByteBufferAllocator? = nil, dateEncodingStrategy: JSONEncoder.DateEncodingStrategy = .iso8601) throws -> ByteBuffer {
-        let allocator = allocator ?? ByteBufferAllocator()
+    func jsonEncode(allocator: ByteBufferAllocator) throws -> ByteBuffer {
         let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = dateEncodingStrategy
+        encoder.dateEncodingStrategy = .iso8601
 #if DEBUG
         encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
 #else

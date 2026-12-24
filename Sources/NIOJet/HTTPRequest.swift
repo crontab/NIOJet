@@ -5,7 +5,6 @@ import NIOHTTP1
 public final class HTTPRequest<Globals: HTTPServerGlobals>: Sendable {
 
     public let globals: Globals
-    public let eventLoop: EventLoop
 
     public let requestHead: HTTPRequestHead
     public let requestData: ByteBuffer?
@@ -24,9 +23,8 @@ public final class HTTPRequest<Globals: HTTPServerGlobals>: Sendable {
     private let matchGroups: [Substring]
 
 
-    init(globals: Globals, eventLoop: EventLoop, requestHead: HTTPRequestHead, requestData: ByteBuffer?, requestPath: String, queryItems: [String: String], matchGroups: [Substring]) {
+    init(globals: Globals, requestHead: HTTPRequestHead, requestData: ByteBuffer?, requestPath: String, queryItems: [String: String], matchGroups: [Substring]) {
         self.globals = globals
-        self.eventLoop = eventLoop
         self.requestHead = requestHead
         self.requestData = requestData
         self.requestPath = requestPath
