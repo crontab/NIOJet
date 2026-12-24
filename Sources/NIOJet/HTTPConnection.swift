@@ -115,7 +115,7 @@ struct HTTPConnection<Globals: HTTPServerGlobals>: Sendable {
             return try response.encode(version: version, allocator: channel.allocator)
         }
         catch {
-            return try HTTPResponse(error: .internal(message: error.localizedDescription)).encode(version: version, allocator: channel.allocator)
+            return try HTTPResponse(error: .internal(error)).encode(version: version, allocator: channel.allocator)
         }
     }
 }

@@ -100,9 +100,25 @@ public struct ErrorResponse: Encodable, LocalizedError {
     }
 
 
-    public static func `internal`(message: String? = nil) -> ErrorResponse {
-        Log.error("Internal error, \(message ?? "-")")
+    public static func `internal`(_ error: Error) -> ErrorResponse {
+        let message = "Internal error \(internalCode(error))"
+        let details = "\(message), \(error.localizedDescription)"
+        Log.error(details)
+#if DEBUG
+        return Self(status: 500, code: "internal_error", message: details)
+#else
         return Self(status: 500, code: "internal_error", message: message)
+#endif
+    }
+
+
+    // By the module that declares the error's type
+    private static func internalCode(_ error: Error) -> Int {
+        switch String(reflecting: type(of: error)).prefix(while: { $0 != "." }) {
+            case "NIOCore", "NIOPosix", "NIOSSL": 1000
+            case "MySQLNIO", "MySQLNIOEx": 2000
+            default: 3000
+        }
     }
 
 

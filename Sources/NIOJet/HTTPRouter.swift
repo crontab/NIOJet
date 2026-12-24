@@ -79,7 +79,7 @@ struct HTTPRouter<Globals: HTTPServerGlobals>: Sendable {
             throw error
         }
         catch {
-            return HTTPResponse(error: error as? ErrorResponse ?? .internal(message: error.localizedDescription))
+            return HTTPResponse(error: error as? ErrorResponse ?? .internal(error))
         }
     }
 
