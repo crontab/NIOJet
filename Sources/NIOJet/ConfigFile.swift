@@ -79,7 +79,7 @@ public final class ConfigFile: Sendable {
 
     /// Resolves a file path relative to this config file's location; returns the full path in case it's absolute.
     public func resolvePath(_ path: String) -> String {
-        URL(string: path, relativeTo: baseDir)?.path ?? path
+        URL(fileURLWithPath: path, relativeTo: baseDir).path
     }
 
 
