@@ -1,0 +1,6 @@
+#!/bin/bash
+
+# install, not cp: cp into the file of a running server fails on Linux and leaves a file that will not start on macOS
+swift build -c release "$@" && \
+    mkdir -p bin && \
+    install .build/release/NIOJetDemo bin/

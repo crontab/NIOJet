@@ -22,34 +22,46 @@ struct Quote: Codable {
 }
 
 
-func runServer() throws {
+struct NewQuote: Codable {
+    var text: String
+    var author: String?
+}
+
+
+func runServer() async throws {
 #if DEBUG
-    let configPath = URL(string: "../../etc/demo.conf", relativeTo: URL(fileURLWithPath: #file))!.path
+    let configPath = URL(string: "../../etc/demo.conf", relativeTo: URL(fileURLWithPath: #filePath))!.path
 #else
     let configPath: String = ConfigFile.defaultFile(named: "demo.conf")
 #endif
 
     let globals = try Globals(path: configPath)
 
-    try HTTPServer(globals: globals)
+    try await HTTPServer(globals: globals)
 
         .get(path: "/version") { _ in
             Version(version: Globals.versionString)
         }
 
-        .get(path: "/quotes") { handler in
-            try await handler.withDBConnection { conn in
-                try await conn.query(type: Quote.self, "SELECT * FROM quotes", binds: [])
+        .get(path: "/quotes") { request in
+            try await request.withDBConnection { conn in
+                try await conn.getQuotes()
             }
         }
 
-        .get(path: "^/quotes/([0-9]+)$") { handler in
-            try await handler.withDBConnection { conn in
-                let result = try await conn.query(type: Quote.self, "SELECT * FROM quotes WHERE id = ?", binds: [handler.matchInt64(1)]).first
-                guard let result else {
+        .get(path: "^/quotes/([0-9]+)$") { request in
+            try await request.withDBConnection { conn in
+                guard let quote = try await conn.getQuote(id: request.matchInt64(1)) else {
                     throw ErrorResponse.notFound()
                 }
-                return result
+                return quote
+            }
+        }
+
+        .post(path: "/quotes", type: NewQuote.self) { request, newQuote in
+            try await request.withDBTransaction { conn in
+                let id = try await conn.addQuote(newQuote)
+                return try await conn.getQuote(id: id)
             }
         }
 
@@ -58,7 +70,7 @@ func runServer() throws {
 
 
 do {
-    try runServer()
+    try await runServer()
 }
 catch {
     Log.error(error.localizedDescription)

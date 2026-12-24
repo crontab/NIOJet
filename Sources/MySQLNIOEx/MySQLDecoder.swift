@@ -15,7 +15,16 @@ public struct MySQLDecoder {
     public init() { }
 
     public func decode<T: Decodable>(_ type: T.Type, from row: MySQLRow) throws -> T {
-        return try DecoderImpl(row: row).decode(type: type)
+        try decode(type, from: [row])[0]
+    }
+
+    // Rows of one result, which share their columns: the names are looked up once
+    func decode<T: Decodable>(_ type: T.Type, from rows: [MySQLRow]) throws -> [T] {
+        guard let first = rows.first else { return [] }
+        let columnIndexes = Dictionary(first.columnDefinitions.enumerated().map { ($1.name, $0) }, uniquingKeysWith: { $1 })
+        return try rows.map {
+            try T(from: DecoderImpl(row: $0, columnIndexes: columnIndexes))
+        }
     }
 }
 
@@ -25,16 +34,13 @@ public struct MySQLDecoder {
 private struct DecoderImpl: Decoder {
 
     let row: MySQLRow
+    let columnIndexes: [String: Int]
 
     var codingPath: [CodingKey] = []
     var userInfo: [CodingUserInfoKey: Any] = [:]
 
-    func decode<T: Decodable>(type: T.Type) throws -> T {
-        try T(from: self)
-    }
-
     func container<Key>(keyedBy type: Key.Type) throws -> KeyedDecodingContainer<Key> where Key : CodingKey {
-        KeyedDecodingContainer(try KeyedContainer(impl: self))
+        KeyedDecodingContainer(KeyedContainer(impl: self))
     }
 
     func unkeyedContainer() throws -> UnkeyedDecodingContainer {
@@ -53,40 +59,19 @@ private struct KeyedContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
 
     var impl: DecoderImpl
     var codingPath: [CodingKey] { impl.codingPath }
-    var dict: [String: (def: MySQLProtocol.ColumnDefinition41, data: ByteBuffer?)]
-    var allKeys: [Key] { dict.keys.compactMap { Key(stringValue: $0) } }
-
-
-    init(impl: DecoderImpl) throws {
-        self.impl = impl
-        self.dict = [:]
-        if impl.row.columnDefinitions.count != impl.row.values.count {
-            throw notSupported()
-        }
-        for i in impl.row.columnDefinitions.indices {
-            let def = impl.row.columnDefinitions[i]
-            dict[def.name] = (def, impl.row.values[i])
-        }
-    }
+    var allKeys: [Key] { impl.columnIndexes.keys.compactMap { Key(stringValue: $0) } }
 
 
     private func getData(forKey key: Key) throws -> MySQLData {
-        guard let item = dict[key.stringValue] else {
+        guard let index = impl.columnIndexes[key.stringValue], impl.row.values.indices.contains(index) else {
             throw keyNotFound(key)
         }
-        return .init(type: item.def.columnType, format: impl.row.format, buffer: item.data, isUnsigned: item.def.flags.contains(.COLUMN_UNSIGNED))
-    }
-
-    @inline(__always)
-    private func ensure<T>(key: Key, data: MySQLData, value: T?) throws -> T {
-        guard let value else {
-            throw typeMismatch(T.self, key: key, data: data)
-        }
-        return value
+        let column = impl.row.columnDefinitions[index]
+        return .init(type: column.columnType, format: impl.row.format, buffer: impl.row.values[index], isUnsigned: column.flags.contains(.COLUMN_UNSIGNED))
     }
 
     func contains(_ key: Key) -> Bool {
-        dict[key.stringValue] != nil
+        impl.columnIndexes[key.stringValue] != nil
     }
 
     func decodeNil(forKey key: Key) throws -> Bool {
@@ -94,100 +79,9 @@ private struct KeyedContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
         return data.type == .null || data.buffer == nil
     }
 
-    func decode(_ type: Bool.Type, forKey key: Key) throws -> Bool {
-        let data = try getData(forKey: key)
-        return try ensure(key: key, data: data, value: data.bool)
-    }
-
-    func decode(_ type: String.Type, forKey key: Key) throws -> String {
-        let data = try getData(forKey: key)
-        return try ensure(key: key, data: data, value: data.string)
-    }
-
-    func decode(_ type: Double.Type, forKey key: Key) throws -> Double {
-        let data = try getData(forKey: key)
-        return try ensure(key: key, data: data, value: data.double)
-    }
-
-    func decode(_ type: Float.Type, forKey key: Key) throws -> Float {
-        let data = try getData(forKey: key)
-        return try ensure(key: key, data: data, value: data.float)
-    }
-
-    func decode(_ type: Int.Type, forKey key: Key) throws -> Int {
-        let data = try getData(forKey: key)
-        return try ensure(key: key, data: data, value: data.int)
-    }
-
-    func decode(_ type: Int8.Type, forKey key: Key) throws -> Int8 {
-        let data = try getData(forKey: key)
-        return try ensure(key: key, data: data, value: data.int8)
-    }
-
-    func decode(_ type: Int16.Type, forKey key: Key) throws -> Int16 {
-        let data = try getData(forKey: key)
-        return try ensure(key: key, data: data, value: data.int16)
-    }
-
-    func decode(_ type: Int32.Type, forKey key: Key) throws -> Int32 {
-        let data = try getData(forKey: key)
-        return try ensure(key: key, data: data, value: data.int32)
-    }
-
-    func decode(_ type: Int64.Type, forKey key: Key) throws -> Int64 {
-        let data = try getData(forKey: key)
-        return try ensure(key: key, data: data, value: data.int64)
-    }
-
-    func decode(_ type: UInt.Type, forKey key: Key) throws -> UInt {
-        let data = try getData(forKey: key)
-        return try ensure(key: key, data: data, value: data.uint)
-    }
-
-    func decode(_ type: UInt8.Type, forKey key: Key) throws -> UInt8 {
-        let data = try getData(forKey: key)
-        return try ensure(key: key, data: data, value: data.uint8)
-    }
-
-    func decode(_ type: UInt16.Type, forKey key: Key) throws -> UInt16 {
-        let data = try getData(forKey: key)
-        return try ensure(key: key, data: data, value: data.uint16)
-    }
-
-    func decode(_ type: UInt32.Type, forKey key: Key) throws -> UInt32 {
-        let data = try getData(forKey: key)
-        return try ensure(key: key, data: data, value: data.uint32)
-    }
-
-    func decode(_ type: UInt64.Type, forKey key: Key) throws -> UInt64 {
-        let data = try getData(forKey: key)
-        return try ensure(key: key, data: data, value: data.uint64)
-    }
-
+    // Also stands for the protocol's decode() of each plain type
     func decode<T: Decodable>(_ type: T.Type, forKey key: Key) throws -> T {
-        let data = try getData(forKey: key)
-        if type == Date.self {
-            return try ensure(key: key, data: data, value: data.date) as! T
-        }
-        else if type == Decimal.self {
-            return try ensure(key: key, data: data, value: data.decimal) as! T
-        }
-        else if type == Data.self {
-            return try ensure(key: key, data: data, value: data.data) as! T
-        }
-        else if type == URL.self {
-            guard let url = data.string.flatMap({ URL(string: $0) }) else {
-                throw typeMismatch(type, key: key, data: data)
-            }
-            return try ensure(key: key, data: data, value: url) as! T
-        }
-        else if data.type == .json {
-            return try decodeJSON(type, data: data, forKey: key)
-        }
-        else {
-            let newDecoder = SingleValueDecoder(data: data, codingPath: codingPath + [key])
-            return try T(from: newDecoder)
-        }
+        try SingleValueDecoder(data: getData(forKey: key), key: key).decode(type)
     }
 
     func nestedContainer<NestedKey>(keyedBy type: NestedKey.Type, forKey key: Key) throws -> KeyedDecodingContainer<NestedKey> where NestedKey : CodingKey {
@@ -207,21 +101,7 @@ private struct KeyedContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
     }
 
 
-    // MARK: Internal (non-protocol) decoding methods
-
-    private func decodeJSON<T: Decodable>(_ type: T.Type, data: MySQLData, forKey key: Key) throws -> T {
-        let json = try data.json(as: type, decoder: JSONDecoder())
-        return try ensure(key: key, data: data, value: json)
-    }
-
-
     // MARK: Error creation shortcuts
-
-    private func typeMismatch(_ type: Any.Type, key: Key, data: MySQLData) -> DecodingError {
-        DecodingError.typeMismatch(type, .init(
-            codingPath: codingPath + [key], debugDescription: "Expected to decode \(type) but found '\(data.description)' instead."
-        ))
-    }
 
     private func keyNotFound(_ key: Key) -> DecodingError {
         DecodingError.keyNotFound(key, .init(
@@ -245,22 +125,14 @@ private struct KeyedContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
 
 // MARK: - Single Value (MySQLData) Decoder Implementation
 
-// Single value decoder is here because of property wrappers, such as NullCodable; otherwise we shouldn't ever need it with MySQLRow decoding.
+// Decodes one column: a plain type directly, an enum or a property wrapper such as NullCodable through its own init(from:)
 
-private class SingleValueDecoder: Decoder {
+private struct SingleValueDecoder: Decoder, SingleValueDecodingContainer {
 
-    var codingPath: [CodingKey]
-    var userInfo: [CodingUserInfoKey: Any] = [:]
     var data: MySQLData
-
-    init(data: MySQLData, codingPath: [CodingKey]) {
-        self.data = data
-        self.codingPath = codingPath
-    }
-
-    func decode<T: Decodable>(type: T.Type) throws -> T {
-        try T(from: self)
-    }
+    var key: CodingKey
+    var codingPath: [CodingKey] { [key] }
+    var userInfo: [CodingUserInfoKey: Any] { [:] }
 
     func container<Key>(keyedBy type: Key.Type) throws -> KeyedDecodingContainer<Key> where Key : CodingKey {
         throw DecodingError.dataCorrupted(.init(codingPath: codingPath, debugDescription: "Keyed decoding is not supported"))
@@ -271,25 +143,13 @@ private class SingleValueDecoder: Decoder {
     }
 
     func singleValueContainer() throws -> SingleValueDecodingContainer {
-        SingleValueContainer(impl: self)
-    }
-}
-
-
-private struct SingleValueContainer: SingleValueDecodingContainer {
-
-    var impl: SingleValueDecoder
-    var codingPath: [CodingKey] { impl.codingPath }
-    var data: MySQLData { impl.data }
-
-    init(impl: SingleValueDecoder) {
-        self.impl = impl
+        self
     }
 
     @inline(__always)
     private func ensure<T>(_ value: T?) throws -> T {
         guard let value else {
-            throw typeMismatch(T.self, data: data)
+            throw typeMismatch(T.self, "Expected to decode \(T.self) but found \(data.typeName) instead.")
         }
         return value
     }
@@ -297,50 +157,35 @@ private struct SingleValueContainer: SingleValueDecodingContainer {
     func decodeNil() -> Bool { data.type == .null || data.buffer == nil }
 
     func decode<T>(_ type: T.Type) throws -> T where T : Decodable {
-        // The specialized decode() methods aren't called for some reason, so we have to do all the work here:
-        // TODO: is there a better way to do this?
-        if type == Date.self { return try ensure(data.date) as! T }
-        else if type == Decimal.self { return try ensure(data.decimal) as! T }
-        else if type == Data.self { return try ensure(data.data) as! T }
-        else if type == Bool.self { return try ensure(data.bool) as! T }
-        else if type == String.self { return try ensure(data.string) as! T }
-        else if type == Double.self { return try ensure(data.double) as! T }
-        else if type == Float.self { return try ensure(data.float) as! T }
-        else if type == Int.self { return try ensure(data.int) as! T }
-        else if type == Int8.self { return try ensure(data.int8) as! T }
-        else if type == Int16.self { return try ensure(data.int16) as! T }
-        else if type == Int32.self { return try ensure(data.int32) as! T }
-        else if type == Int64.self { return try ensure(data.int64) as! T }
-        else if type == UInt.self { return try ensure(data.uint) as! T }
-        else if type == UInt8.self { return try ensure(data.uint8) as! T }
-        else if type == UInt16.self { return try ensure(data.uint16) as! T }
-        else if type == UInt32.self { return try ensure(data.uint32) as! T }
-        else if type == UInt64.self { return try ensure(data.uint64) as! T }
-        // JSON special case
-        else if data.type == .json {
-            return try decodeJSON(type)
-        }
-        // Unknown type
-        else {
-            throw notSupported()
+        switch type {
+            case is String.Type: return try ensure(data.string) as! T
+            case is Int.Type: return try ensure(data.int) as! T
+            case is Bool.Type: return try ensure(data.bool) as! T
+            case is Date.Type: return try ensure(data.date) as! T
+            case is Double.Type: return try ensure(data.double) as! T
+            case is Int64.Type: return try ensure(data.int64) as! T
+            case is UUID.Type: return try ensure(data.uuid) as! T
+            case is Decimal.Type: return try ensure(data.decimal) as! T
+            case is Data.Type: return try ensure(data.data) as! T
+            case is Float.Type: return try ensure(data.float) as! T
+            case is Int32.Type: return try ensure(data.int32) as! T
+            case is Int16.Type: return try ensure(data.int16) as! T
+            case is Int8.Type: return try ensure(data.int8) as! T
+            case is URL.Type: return try ensure(data.string.flatMap { URL(string: $0) }) as! T
+            case is any UnsignedInteger.Type:
+                throw typeMismatch(type, "Unsigned integers are not supported")
+            default:
+                // JSON special case
+                if data.type == .json {
+                    return try ensure(data.json(as: type, decoder: JSONDecoder()))
+                }
+                // An enum reads its raw value from here, a property wrapper its value
+                return try T(from: self)
         }
     }
 
-    private func decodeJSON<T: Decodable>(_ type: T.Type) throws -> T {
-        let json = try data.json(as: type, decoder: JSONDecoder())
-        return try ensure(json)
-    }
-
-    private func typeMismatch(_ type: Any.Type, data: MySQLData) -> DecodingError {
-        DecodingError.typeMismatch(type, .init(
-            codingPath: codingPath, debugDescription: "Expected to decode \(type) but found '\(data.description)' instead."
-        ))
-    }
-
-    private func notSupported() -> DecodingError {
-        DecodingError.dataCorrupted(.init(
-            codingPath: codingPath, debugDescription: "Decoding not supported or data corrupted."
-        ))
+    private func typeMismatch(_ type: Any.Type, _ description: String) -> DecodingError {
+        DecodingError.typeMismatch(type, .init(codingPath: codingPath, debugDescription: description))
     }
 }
 
@@ -348,6 +193,11 @@ private struct SingleValueContainer: SingleValueDecodingContainer {
 // MARK: -
 
 private extension MySQLData {
+
+    // mysql-nio's description stops the process for a BIGINT UNSIGNED above Int.max and for a BIT other than 0 and 1
+    var typeName: String {
+        buffer == nil ? "NULL" : "\(type)"
+    }
 
     func json<Value>(as type: Value.Type, decoder: JSONDecoder) throws -> Value? where Value: Decodable {
         guard self.type == .json else {
@@ -359,8 +209,9 @@ private extension MySQLData {
         return try decoder.decode(Value.self, from: buffer)
     }
 
+    // VARBINARY and BINARY columns arrive as varString and string, the types of VARCHAR and CHAR
     var data: Data? {
-        guard [.blob, .longBlob, .mediumBlob, .tinyBlob].contains(self.type) else {
+        guard [.blob, .longBlob, .mediumBlob, .tinyBlob, .varString, .string].contains(self.type) else {
             return nil
         }
         return buffer.flatMap { $0.getData(at: $0.readerIndex, length: $0.readableBytes) }

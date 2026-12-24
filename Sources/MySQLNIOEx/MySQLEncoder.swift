@@ -12,8 +12,6 @@ public struct MySQLEncoderResult {
     public fileprivate(set) var names: [String] = []
     public fileprivate(set) var values: [MySQLData] = []
 
-    public var nameList: String { names.joined(separator: ", ") }
-    public var paramList: String { names.map { _ in "?" }.joined(separator: ", ") }
     public var assignments: String { names.map { "`\($0)` = ?" }.joined(separator: ", ") }
 
     public var isEmpty: Bool { names.isEmpty }
@@ -56,12 +54,7 @@ private class EncoderImpl: Encoder {
     }
 
     func singleValueContainer() -> SingleValueEncodingContainer {
-        SingleValueContainer(impl: self)
-    }
-
-    fileprivate func encodeJSON<T: Encodable>(_ value: T) throws -> MySQLData {
-        let data = try JSONEncoder().encodeAsByteBuffer(value, allocator: ByteBufferAllocator())
-        return .init(jsonData: data)
+        UnkeyedContainer()
     }
 }
 
@@ -81,78 +74,36 @@ private struct KeyedContainer<Key: CodingKey>: KeyedEncodingContainerProtocol {
         impl.result.append(name: key.stringValue, value: .null)
     }
 
-    mutating func encode(_ value: Bool, forKey key: Key) throws {
-        impl.result.append(name: key.stringValue, value: .init(bool: value))
-    }
-
-    mutating func encode(_ value: String, forKey key: Key) throws {
-        impl.result.append(name: key.stringValue, value: .init(string: value))
-    }
-
-    mutating func encode(_ value: Double, forKey key: Key) throws {
-        impl.result.append(name: key.stringValue, value: .init(double: value))
-    }
-
-    mutating func encode(_ value: Float, forKey key: Key) throws {
-        impl.result.append(name: key.stringValue, value: .init(float: value))
-    }
-
-    mutating func encode(_ value: Int, forKey key: Key) throws {
-        impl.result.append(name: key.stringValue, value: .init(int: value))
-    }
-
-    mutating func encode(_ value: Int8, forKey key: Key) throws {
-        impl.result.append(name: key.stringValue, value: .init(int: Int(value)))
-    }
-
-    mutating func encode(_ value: Int16, forKey key: Key) throws {
-        impl.result.append(name: key.stringValue, value: .init(int: Int(value)))
-    }
-
-    mutating func encode(_ value: Int32, forKey key: Key) throws {
-        impl.result.append(name: key.stringValue, value: .init(int: Int(value)))
-    }
-
-    mutating func encode(_ value: Int64, forKey key: Key) throws {
-        impl.result.append(name: key.stringValue, value: .init(int: Int(value)))
-    }
-
-    mutating func encode(_ value: UInt, forKey key: Key) throws {
-        impl.result.append(name: key.stringValue, value: .init(int: Int(value)))
-    }
-
-    mutating func encode(_ value: UInt8, forKey key: Key) throws {
-        impl.result.append(name: key.stringValue, value: .init(int: Int(value)))
-    }
-
-    mutating func encode(_ value: UInt16, forKey key: Key) throws {
-        impl.result.append(name: key.stringValue, value: .init(int: Int(value)))
-    }
-
-    mutating func encode(_ value: UInt32, forKey key: Key) throws {
-        impl.result.append(name: key.stringValue, value: .init(int: Int(value)))
-    }
-
-    mutating func encode(_ value: UInt64, forKey key: Key) throws {
-        throw EncodingError.invalidValue(value, .init(codingPath: codingPath + [key], debugDescription: "Unsigned 64-bit integers are not supported"))
-    }
-
+    // Also stands for the protocol's encode() of each plain type
     mutating func encode<T: Encodable>(_ value: T, forKey key: Key) throws {
-        var result: MySQLData
+        impl.result.append(name: key.stringValue, value: try data(value, forKey: key))
+    }
+
+    private func data<T>(_ value: T, forKey key: Key) throws -> MySQLData {
         switch value {
-            case let date as Date:
-                result = .init(date: date)
-            case let decimal as Decimal:
-                result = .init(decimal: decimal)
-            case let data as Data:
-                result = .init(data: data)
-            case let url as URL:
-                result = .init(string: url.absoluteString)
+            case let value as String: return .init(string: value)
+            case let value as Int: return .init(int: value)
+            case let value as Bool: return .init(bool: value)
+            case let value as Date: return try .init(checkedDate: value)
+            case let value as Double: return .init(double: value)
+            case let value as Int64: return .init(int: Int(value))
+            case let value as UUID: return .init(uuid: value)
+            case let value as Decimal: return .init(decimal: value)
+            case let value as Data: return .init(data: value)
+            case let value as Float: return .init(float: value)
+            case let value as Int32: return .init(int: Int(value))
+            case let value as Int16: return .init(int: Int(value))
+            case let value as Int8: return .init(int: Int(value))
+            case let value as URL: return .init(string: value.absoluteString)
+            case is any UnsignedInteger:
+                throw EncodingError.invalidValue(value, .init(codingPath: codingPath + [key], debugDescription: "Unsigned integers are not supported"))
+            // An enum is stored as its raw value
+            case let value as any RawRepresentable: return try data(value.rawValue, forKey: key)
+            // Any other encodable is translated to JSON data
+            case let value as any Encodable: return try .init(json: value)
             default:
-                // Any other encodable is translated to JSON data
-                result = try impl.encodeJSON(value)
+                throw EncodingError.invalidValue(value, .init(codingPath: codingPath + [key], debugDescription: "Value is not encodable"))
         }
-        impl.result.append(name: key.stringValue, value: result)
     }
 
 
@@ -176,17 +127,17 @@ private struct KeyedContainer<Key: CodingKey>: KeyedEncodingContainerProtocol {
 }
 
 
-// MARK: - UnkeyedEncodingContainer
+// MARK: - UnkeyedEncodingContainer, SingleValueEncodingContainer
 
-// Always fails as we don't support arrays at the top level
+// Always fails as we don't support arrays and single values at the top level
 
-private struct UnkeyedContainer: UnkeyedEncodingContainer {
+private struct UnkeyedContainer: UnkeyedEncodingContainer, SingleValueEncodingContainer {
 
     var codingPath: [CodingKey] = []
     var count: Int = 0
 
     private func fail(_ value: Any) -> EncodingError {
-        EncodingError.invalidValue(value, .init(codingPath: codingPath, debugDescription: "Array value encoding is not supported"))
+        EncodingError.invalidValue(value, .init(codingPath: codingPath, debugDescription: "Array and single value encoding is not supported"))
     }
 
     func encodeNil() throws { throw fail(0) }
@@ -207,53 +158,6 @@ private struct UnkeyedContainer: UnkeyedEncodingContainer {
 }
 
 
-// MARK: - SingleValueEncodingContainer
-
-// Single value encoder is used for property wrappers, such as NullCodable, and nested JSON objects
-
-private struct SingleValueContainer: SingleValueEncodingContainer {
-
-    var codingPath: [CodingKey] { impl.codingPath }
-    var impl: EncoderImpl
-
-    init(impl: EncoderImpl) {
-        self.impl = impl
-    }
-
-    private func setResult(_ data: MySQLData) {
-        impl.result.setSingleValue(data)
-    }
-
-    func encodeNil() throws { setResult(.null) }
-
-    func encode<T: Encodable>(_ value: T) throws {
-        // The specialized encode() methods aren't called for some reason, so we have to do all the work here:
-        // TODO: is there a better way to do this?
-        switch value {
-            case let value as Date: setResult(.init(date: value))
-            case let value as Decimal: setResult(.init(decimal: value))
-            case let value as Data: setResult(.init(data: value))
-            case let value as Bool: setResult(.init(bool: value))
-            case let value as String: setResult(.init(string: value))
-            case let value as Double: setResult(.init(double: value))
-            case let value as Float: setResult(.init(float: value))
-            case let value as Int: setResult(.init(int: value))
-            case let value as Int8: setResult(.init(int: Int(value)))
-            case let value as Int16: setResult(.init(int: Int(value)))
-            case let value as Int32: setResult(.init(int: Int(value)))
-            case let value as Int64: setResult(.init(int: Int(value)))
-            case let value as UInt8: setResult(.init(int: Int(value)))
-            case let value as UInt16: setResult(.init(int: Int(value)))
-            case let value as UInt32: setResult(.init(int: Int(value)))
-            case let value as UInt64:
-                throw EncodingError.invalidValue(value, .init(codingPath: codingPath, debugDescription: "Unsigned 64-bit integers are not supported"))
-            default:
-                setResult(try impl.encodeJSON(value))
-        }
-    }
-}
-
-
 // MARK: -
 
 private extension MySQLEncoderResult {
@@ -261,24 +165,5 @@ private extension MySQLEncoderResult {
     mutating func append(name: String, value: MySQLData) {
         names.append(name)
         values.append(value)
-    }
-
-    mutating func setSingleValue(_ value: MySQLData) {
-        names = [""]
-        values = [value]
-    }
-}
-
-
-private extension MySQLData {
-
-    init(jsonData: ByteBuffer) {
-        self.init(type: .string, format: .text, buffer: jsonData, isUnsigned: false)
-    }
-
-    init(data: Data) {
-        var buffer = ByteBufferAllocator().buffer(capacity: data.count)
-        buffer.writeBytes(data)
-        self.init(type: .blob, format: .binary, buffer: buffer, isUnsigned: false)
     }
 }

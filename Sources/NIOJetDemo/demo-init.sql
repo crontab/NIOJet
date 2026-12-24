@@ -1,5 +1,6 @@
+SET NAMES utf8mb4;
 
-CREATE USER IF NOT EXISTS 'niojet_user'@'localhost' IDENTIFIED WITH mysql_native_password BY 'niojet_pw';
+CREATE USER IF NOT EXISTS 'niojet_user'@'localhost' IDENTIFIED BY 'niojet_pw';
 
 CREATE DATABASE IF NOT EXISTS niojet_demo CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 

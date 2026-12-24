@@ -14,18 +14,15 @@ import MySQLNIOEx
 final class Globals: HTTPServerGlobals {
 
     // Protocol implementation
-    let eventLoopGroup: EventLoopGroup
     let bindAddress: SocketAddress
     let maxHTTPBody: Int
 
     // Demo project-sepcific globals
-    let dbPool: EventLoopGroupConnectionPool<MySQLConnectionSource>
+    let dbPool: MySQLConnectionPool
 
 
     init(path: String) throws {
         let file = try ConfigFile(path: path, require: true)
-
-        self.eventLoopGroup = MultiThreadedEventLoopGroup(numberOfThreads: System.coreCount)
 
         if let host = file["main", "bind_host"] {
             self.bindAddress = try SocketAddress.makeAddressResolvingHost(host, port: file["main", "bind_port", 8080])
@@ -37,21 +34,19 @@ final class Globals: HTTPServerGlobals {
             self.bindAddress = try SocketAddress.makeAddressResolvingHost("localhost", port: 8080)
         }
 
-        self.maxHTTPBody = file["main", "max_http_body", 1_000_000]
+        self.maxHTTPBody = try file["main", "max_http_body", 1_000_000]
 
-        // NB: the number of connections per event loop is 1 by default; can be changed below
-        let source = MySQLConnectionSource(configuration: file.dbConfig(section: "db_main"))
-        self.dbPool = EventLoopGroupConnectionPool(source: source, maxConnectionsPerEventLoop: 1, logger: Log.shared, on: eventLoopGroup)
+        self.dbPool = try MySQLConnectionPool(configuration: file.dbConfig(section: "db_main"), maxConnections: file["db_main", "max_connections", 8], logger: Log.shared)
     }
 
 
-    func shutdown() {
-        dbPool.shutdown()
+    func shutdown() async {
+        await dbPool.shutdown()
     }
 
 
     static var versionString: String {
-        "1.0" + (isDebug ? " (DEBUG)" : "")
+        NIOJetVersion + (isDebug ? " (DEBUG)" : "")
     }
 
 
@@ -67,9 +62,9 @@ final class Globals: HTTPServerGlobals {
 
 private extension ConfigFile {
 
-    func dbConfig(section: String) -> MySQLConfiguration {
+    func dbConfig(section: String) throws -> MySQLConfiguration {
         if let dbHost = self[section, "host"] {
-            return MySQLConfiguration(
+            return try MySQLConfiguration(
                 hostname: dbHost,
                 port: self[section, "port", 3306],
                 username: self[section, "user", ""],
@@ -77,15 +72,8 @@ private extension ConfigFile {
                 database: self[section, "database", ""],
                 tlsConfiguration: nil)
         }
-        else if let dbSocket = self[section, "socket"] {
-            return MySQLConfiguration(
-                unixDomainSocketPath: self.resolvePath(dbSocket),
-                username: self[section, "user", ""],
-                password: self[section, "password", ""],
-                database: self[section, "database", ""])
-        }
         else {
-            fatalError("DB configuration is not defined in the config file")
+            throw ServerError.config(message: "DB configuration is not defined in the config file")
         }
     }
 }

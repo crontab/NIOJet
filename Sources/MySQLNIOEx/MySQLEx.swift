@@ -5,60 +5,51 @@
 //  Created by Hovik Melikyan on 09.03.24.
 //
 
-import Foundation
 import MySQLNIO
 
 
 public extension MySQLConnection {
 
-    func query<T: Decodable>(type: T.Type, _ sql: String, binds: [Any?]) async throws -> [T] {
-        try await query(sql, binds: binds).map {
-            try MySQLDecoder().decode(type, from: $0)
-        }
+    func query<T: Decodable>(type: T.Type, _ query: MySQLQuery) async throws -> [T] {
+        try await MySQLDecoder().decode(type, from: run(query).rows)
     }
 
 
-    func query(_ sql: String, binds: [Any?]) async throws -> [MySQLRow] {
-        try await query(sql, binds.map { MySQLData.from(value: $0) }).get()
+    // With a String in place of the literal this is mysql-nio's own query(): not awaited, and the compiler only warns
+    func query(_ query: MySQLQuery) async throws -> [MySQLRow] {
+        try await run(query).rows
     }
 
 
-    func firstValue(_ sql: String, binds: [Any?]) async throws -> MySQLData? {
-        try await query(sql, binds: binds).first?.value(at: 0)
+    func firstValue(_ query: MySQLQuery) async throws -> MySQLData? {
+        try await run(query).rows.first?.value(at: 0)
     }
 
 
-    func queryNoResult(_ sql: String, binds: [Any?]) async throws -> Void {
-        _ = try await query(sql, binds: binds)
+    func queryNoResult(_ query: MySQLQuery) async throws -> Void {
+        _ = try await run(query)
     }
 
 
-    func insert(_ sql: String, binds: [Any?]) async throws -> Int {
-        var lastInsertId: Int = 0
-        _ = try await query(sql, binds.map { MySQLData.from(value: $0) }) { meta in
-            lastInsertId = meta.lastInsertID.map { Int($0) } ?? 0
-        }.get()
-        return lastInsertId
+    func insert(_ query: MySQLQuery) async throws -> Int {
+        try await run(query).lastInsertID
     }
 
 
-    func update(_ sql: String, binds: [Any?]) async throws -> Int {
-        var affectedRows: Int = 0
-        _ = try await query(sql, binds.map { MySQLData.from(value: $0) }) { meta in
-            affectedRows = Int(meta.affectedRows)
-        }.get()
-        return affectedRows
+    func update(_ query: MySQLQuery) async throws -> Int {
+        try await run(query).affectedRows
     }
 
 
     func simpleQuery(_ sql: String) async throws -> Void {
-        _ = try await simpleQuery(sql).get()
+        try checkSize(sql.utf8.count)
+        _ = try await onEventLoop { $0.simpleQuery(sql) }
     }
 
 
     // MARK: Transaction
 
-    func transaction<T>(_ closure: @escaping () async throws -> T) async throws -> T {
+    func transaction<T>(_ closure: () async throws -> T) async throws -> T {
         try await simpleQuery("START TRANSACTION")
         do {
             let result = try await closure()
@@ -66,8 +57,26 @@ public extension MySQLConnection {
             return result
         }
         catch {
-            try await simpleQuery("ROLLBACK")
+            do {
+                try await simpleQuery("ROLLBACK")
+            }
+            catch {
+                // Its transaction may still be open: close, so that the pool drops it
+                try? await close().get()
+            }
             throw error
+        }
+    }
+}
+
+
+public extension MySQLConnectionPool {
+
+    func withTransaction<Result>(_ closure: (MySQLConnection) async throws -> Result) async throws -> Result {
+        try await withConnection { connection in
+            try await connection.transaction {
+                try await closure(connection)
+            }
         }
     }
 }
@@ -75,32 +84,45 @@ public extension MySQLConnection {
 
 // MARK: - Private extensions
 
-private extension MySQLData {
+private extension MySQLConnection {
 
-    static func from(value: Any?) -> Self {
-        switch value {
-            case let value as MySQLData: 
-                value
-            case let value as String:
-                .init(string: value)
-            case let value as Substring:
-                .init(string: String(value))
-            case let value as Int: 
-                .init(int: value)
-            case let value as Int64:
-                .init(int: Int(value))
-            case let value as Bool:
-                .init(bool: value)
-            case let value as Double:
-                .init(double: value)
-            case let value as Decimal:
-                .init(decimal: value)
-            case let value as Date:
-                .init(date: value)
-            case let value as Encodable:
-                (try? .init(json: value)) ?? .init(type: .null, buffer: nil)
-            default:
-                .null
+    func run(_ query: MySQLQuery) async throws -> (rows: [MySQLRow], lastInsertID: Int, affectedRows: Int) {
+        // 8 bytes a value for what mysql-nio adds to it: its type, its NULL bit, its length
+        try checkSize(query.binds.reduce(query.sql.utf8.count) { $0 + 8 + ($1.buffer?.readableBytes ?? 0) })
+        return try await onEventLoop { connection in
+            let metadata = NIOLoopBoundBox<MySQLQueryMetadata?>(nil, eventLoop: connection.eventLoop)
+            return connection
+                .query(query.sql, query.binds, onMetadata: { metadata.value = $0 })
+                .map { rows in
+                    (rows, metadata.value?.lastInsertID.flatMap { Int(exactly: $0) } ?? 0, Int(metadata.value?.affectedRows ?? 0))
+                }
+        }
+    }
+
+
+    // mysql-nio does not split a packet of 16 MB and more as the protocol requires: MySQL takes the rest of the statement for commands of their own
+    func checkSize(_ size: Int) throws {
+        guard size < 16_000_000 else {
+            logger.error("MySQL statement of \(size) bytes refused: the limit is 16 MB")
+            throw MySQLQueryError.tooLarge
+        }
+    }
+
+
+    // The driver is safe only on its connection's event loop: called from a task, a statement that meets the server closing the connection never completes
+    func onEventLoop<Value: Sendable>(_ body: @escaping @Sendable (MySQLConnection) -> EventLoopFuture<Value>) async throws -> Value {
+        do {
+            return try await eventLoop.flatSubmit { body(self) }.get()
+        }
+        catch {
+            switch error {
+                case MySQLError.server, MySQLError.duplicateEntry, MySQLError.invalidSyntax:
+                    break
+                default:
+                    // Not the server's reply to the statement, so the state of the connection is unknown
+                    try? await close().get()
+            }
+            throw error
         }
     }
 }

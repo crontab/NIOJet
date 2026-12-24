@@ -8,7 +8,7 @@
 - Prefer exhaustive `switch` over a `default` case.
 - `else` of an `if` always on its own line.
 - Keep function calls, as well as `if` and `guard` conditions on a single line. Don't break them across lines.
-- One statement per line. Block bodies (Task { … }, closures, if/else/do/catch) span multiple lines even for a single statement; only a trivial guard … else { return } / { throw … } may stay on one line.
+- One statement per line. Block bodies (Task { … }, closures, if/else/do/catch) span multiple lines even for a single statement; only a trivial guard … else { return } / { return nil } may stay on one line, a `throw` goes on its own line.
 - Chained calls one per line, SwiftUI-modifier style; short closure bodies may stay inline.
 - `switch` case labels are indented.
 - Swift 6 language mode; no @unchecked Sendable, nonisolated(unsafe) or @preconcurrency without a one-line reason

@@ -13,33 +13,28 @@ import NIOFoundationCompat
 
 // MARK: - HTTPResponse
 
-public struct HTTPResponse {
-    let status: Int
-    let mime: String?
+struct HTTPResponse {
+    private let status: Int
     private let object: Encodable?
 
 
-    public init(status: Int = 200, mime: String? = nil) {
+    init<T: Encodable>(status: Int = 200, object: T?) {
         self.status = status
-        self.mime = mime
-        self.object = nil
-    }
-
-
-    public init<T: Encodable>(status: Int = 200, object: T?) {
-        self.status = status
-        self.mime = "application/json"
         self.object = object
     }
 
 
-    public init(error: ErrorResponse) {
+    init(error: ErrorResponse) {
         self.init(status: error.status, object: error)
     }
 
 
-    func encode(with allocator: ByteBufferAllocator) throws -> ByteBuffer? {
-        try object?.jsonEncode(allocator: allocator)
+    func encode(version: HTTPVersion, allocator: ByteBufferAllocator) throws -> (head: HTTPResponseHead, body: ByteBuffer?) {
+        let body = try object?.jsonEncode(allocator: allocator)
+        var head = HTTPResponseHead(version: version, status: .init(statusCode: status))
+        head.headers.replaceOrAdd(name: "content-length", value: String(body?.writerIndex ?? 0))
+        head.headers.replaceOrAdd(name: "content-type", value: "application/json")
+        return (head, body)
     }
 }
 
@@ -60,38 +55,59 @@ public struct ErrorResponse: Encodable, LocalizedError {
     // Frequently used responses:
 
     public static func badRequest(message: String? = nil) -> ErrorResponse {
-        Self.init(status: 400, code: "invalid_request", message: message)
+        Self(status: 400, code: "invalid_request", message: message)
     }
 
 
     public static func unauthorized(message: String? = nil) -> ErrorResponse {
-        Self.init(status: 401, code: "unauthorized", message: message)
+        Self(status: 401, code: "unauthorized", message: message)
     }
 
 
     public static func forbidden(message: String? = nil) -> ErrorResponse {
-        Self.init(status: 403, code: "forbidden", message: message)
+        Self(status: 403, code: "forbidden", message: message)
     }
 
 
     public static func notFound(message: String? = nil) -> ErrorResponse {
-        Self.init(status: 404, code: "not_found", message: message)
+        Self(status: 404, code: "not_found", message: message)
     }
 
 
     public static func methodNotAllowed(message: String? = nil) -> ErrorResponse {
-        Self.init(status: 405, code: "invalid_method", message: message)
+        Self(status: 405, code: "invalid_method", message: message)
     }
 
 
     public static func conflict(message: String? = nil) -> ErrorResponse {
-        Self.init(status: 409, code: "conflict", message: message)
+        Self(status: 409, code: "conflict", message: message)
     }
 
 
-    public static func `internal`(message: String? = nil) -> ErrorResponse {
-        Log.error("Internal error, \(message ?? "-")")
+    public static func payloadTooLarge(message: String? = nil) -> ErrorResponse {
+        Self(status: 413, code: "payload_too_large", message: message)
+    }
+
+
+    public static func `internal`(_ error: Error) -> ErrorResponse {
+        let message = "Internal error \(internalCode(error))"
+        let details = "\(message), \(error.localizedDescription)"
+        Log.error(details)
+#if DEBUG
+        return Self(status: 500, code: "internal_error", message: details)
+#else
         return Self(status: 500, code: "internal_error", message: message)
+#endif
+    }
+
+
+    // By the module that declares the error's type
+    private static func internalCode(_ error: Error) -> Int {
+        switch String(reflecting: type(of: error)).prefix(while: { $0 != "." }) {
+            case "NIOCore", "NIOPosix", "NIOSSL": 1000
+            case "MySQLNIO", "MySQLNIOEx": 2000
+            default: 3000
+        }
     }
 
 
@@ -99,15 +115,19 @@ public struct ErrorResponse: Encodable, LocalizedError {
         Log.error("Not implemented, \(message ?? "-")")
         return Self(status: 501, code: "not_implemented", message: message ?? "Feature not implemented yet")
     }
+
+
+    public static func serviceUnavailable(message: String? = nil) -> ErrorResponse {
+        Self(status: 503, code: "service_unavailable", message: message)
+    }
 }
 
 
-public extension Encodable {
+private extension Encodable {
 
-    func jsonEncode(allocator: ByteBufferAllocator? = nil, dateEncodingStrategy: JSONEncoder.DateEncodingStrategy = .iso8601) throws -> ByteBuffer {
-        let allocator = allocator ?? ByteBufferAllocator()
+    func jsonEncode(allocator: ByteBufferAllocator) throws -> ByteBuffer {
         let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = dateEncodingStrategy
+        encoder.dateEncodingStrategy = .iso8601
 #if DEBUG
         encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
 #else

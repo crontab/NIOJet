@@ -10,30 +10,17 @@ import NIO
 import NIOHTTP1
 
 
-internal struct HTTPRouter<Globals: HTTPServerGlobals> {
+struct HTTPRouter<Globals: HTTPServerGlobals>: Sendable {
 
-    enum Callback {
-        typealias GetCallback = (_ handler: HTTPHandler<Globals>) async throws -> Encodable
-        typealias JSONCallback = (_ handler: HTTPHandler<Globals>, _ object: Decodable) async throws -> Encodable
-
-        case get(callback: GetCallback)
-        case jsonBody(type: Decodable.Type, callback: JSONCallback)
-    }
+    typealias Callback = @Sendable (_ request: HTTPRequest<Globals>) async throws -> Encodable
 
 
-    typealias RouteMatch = (callback: Callback, groups: [Substring])
-
-
-    mutating func add(method: HTTPMethod, path: String, callback: Callback) {
-        if routes[method] == nil {
-            routes[method] = MethodRoutes()
-        }
-
+    mutating func add(method: HTTPMethod, path: String, callback: @escaping Callback) {
         if path.hasPrefix("/") {
-            routes[method]!.addLiteral(path, callback: callback)
+            routes[method, default: MethodRoutes()].addLiteral(path, callback: callback)
         }
         else if path.hasPrefix("^") {
-            routes[method]!.addPattern(path, callback: callback)
+            routes[method, default: MethodRoutes()].addPattern(path, callback: callback)
         }
         else {
             fatalError("Pattern should start with '/' or '^' (\(path))")
@@ -41,40 +28,61 @@ internal struct HTTPRouter<Globals: HTTPServerGlobals> {
     }
 
 
-    func match(method: HTTPMethod, path: String) throws -> RouteMatch {
-        if let methodRoutes = routes[method] {
-            if let match = methodRoutes.match(path: path) {
-                return match
+    func route(globals: Globals, requestHead: HTTPRequestHead, requestData: ByteBuffer?) async throws -> HTTPResponse {
+        do {
+            guard let (path, queryItems) = requestHead.uri.pathAndQuery else {
+                throw ErrorResponse.badRequest(message: "Malformed request URI")
             }
-            throw ErrorResponse.notFound()
+            let (callback, matchGroups) = try match(method: requestHead.method, path: path)
+            let request = HTTPRequest(globals: globals, requestHead: requestHead, requestData: requestData, requestPath: path, queryItems: queryItems, matchGroups: matchGroups)
+            return HTTPResponse(object: try await callback(request))
         }
-        throw ErrorResponse.methodNotAllowed()
+        // The connection closed while the handler was running: nobody to answer, nothing to report
+        catch where Task.isCancelled {
+            throw error
+        }
+        catch {
+            return HTTPResponse(error: error as? ErrorResponse ?? .internal(error))
+        }
     }
 
 
     // MARK: - private part
 
+    private typealias RouteMatch = (callback: Callback, groups: [Substring])
+
     private var routes: [HTTPMethod: MethodRoutes] = [:]
+
+
+    private func match(method: HTTPMethod, path: String) throws -> RouteMatch {
+        if let match = routes[method == .HEAD ? .GET : method]?.match(path: path) {
+            return match
+        }
+        if routes.values.contains(where: { $0.match(path: path) != nil }) {
+            throw ErrorResponse.methodNotAllowed()
+        }
+        throw ErrorResponse.notFound()
+    }
 
 
     private struct MethodRoutes {
         private var literals: [String: Callback] = [:]
-        private var patterns: [NSRegularExpression: Callback] = [:]
+        private var patterns: [(regex: NSRegularExpression, callback: Callback)] = []
 
-        mutating func addLiteral(_ path: String, callback: Callback) {
+        mutating func addLiteral(_ path: String, callback: @escaping Callback) {
             if literals[path] != nil {
                 fatalError("Duplicate literal path (\(path))")
             }
             literals[path] = callback
         }
 
-        mutating func addPattern(_ pattern: String, callback: Callback) {
+        mutating func addPattern(_ pattern: String, callback: @escaping Callback) {
             do {
-                let re = try NSRegularExpression(pathPattern: pattern)
-                if patterns[re] != nil {
+                let re = try NSRegularExpression(pattern: pattern)
+                if patterns.contains(where: { $0.regex.pattern == pattern }) {
                     fatalError("Duplicate pattern (\(pattern))")
                 }
-                patterns[re] = callback
+                patterns.append((re, callback))
             }
             catch {
                 fatalError("Regular expression error (\(pattern)): \(error.localizedDescription)")
@@ -87,7 +95,7 @@ internal struct HTTPRouter<Globals: HTTPServerGlobals> {
             }
             else {
                 // TODO: how can linear search of RE patterns be improved?
-                let range = NSRange(location: 0, length: path.count)
+                let range = NSRange(path.startIndex..., in: path)
                 for (pattern, callback) in patterns {
                     if let match = pattern.matchPath(path, range: range) {
                         return RouteMatch(callback: callback, groups: match)
@@ -105,10 +113,6 @@ extension HTTPMethod: @retroactive Hashable { }
 
 private extension NSRegularExpression {
 
-    convenience init(pathPattern: String) throws {
-        try self.init(pattern: pathPattern, options: .caseInsensitive)
-    }
-
     func matchPath(_ path: String, range: NSRange) -> [Substring]? {
         let match = firstMatch(in: path, options: [.anchored], range: range)
         return match.map { match in
@@ -116,5 +120,16 @@ private extension NSRegularExpression {
                 Range(match.range(at: index), in: path).map { path[$0] } ?? ""
             }
         }
+    }
+}
+
+
+private extension String {
+
+    // A request URI is a path, not a URL: alone, "//x/place" is read as host "x" and path "/place", so a scheme and a host go in front.
+    // Not encoding invalid characters: with one in the URI, the default returns path and query with no %XX decoded
+    var pathAndQuery: (String, [String: String])? {
+        guard hasPrefix("/"), let comps = URLComponents(string: "http://localhost" + self, encodingInvalidCharacters: false) else { return nil }
+        return (comps.path, comps.queryItems?.reduce(into: [:]) { $0[$1.name] = $1.value } ?? [:])
     }
 }
