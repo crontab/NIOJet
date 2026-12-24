@@ -32,3 +32,17 @@ extension HTTPRequest<Globals> {
         }
     }
 }
+
+
+// All literal SQL lives here, behind functions with descriptive names
+extension MySQLConnection {
+
+    func getQuotes() async throws -> [Quote] {
+        try await query(type: Quote.self, "SELECT * FROM quotes")
+    }
+
+
+    func getQuote(id: Int64) async throws -> Quote? {
+        try await query(type: Quote.self, "SELECT * FROM quotes WHERE id = \(id)").first
+    }
+}

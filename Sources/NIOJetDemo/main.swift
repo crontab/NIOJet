@@ -39,17 +39,16 @@ func runServer() async throws {
 
         .get(path: "/quotes") { request in
             try await request.withDBConnection { conn in
-                try await conn.query(type: Quote.self, "SELECT * FROM quotes")
+                try await conn.getQuotes()
             }
         }
 
         .get(path: "^/quotes/([0-9]+)$") { request in
             try await request.withDBConnection { conn in
-                let result = try await conn.query(type: Quote.self, "SELECT * FROM quotes WHERE id = \(request.matchInt64(1))").first
-                guard let result else {
+                guard let quote = try await conn.getQuote(id: request.matchInt64(1)) else {
                     throw ErrorResponse.notFound()
                 }
-                return result
+                return quote
             }
         }
 
