@@ -11,9 +11,7 @@ import MySQLNIO
 public extension MySQLConnection {
 
     func query<T: Decodable>(type: T.Type, _ query: MySQLQuery) async throws -> [T] {
-        try await run(query).rows.map {
-            try MySQLDecoder().decode(type, from: $0)
-        }
+        try await MySQLDecoder().decode(type, from: run(query).rows)
     }
 
 

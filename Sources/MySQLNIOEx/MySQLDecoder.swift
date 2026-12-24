@@ -15,7 +15,16 @@ public struct MySQLDecoder {
     public init() { }
 
     public func decode<T: Decodable>(_ type: T.Type, from row: MySQLRow) throws -> T {
-        return try DecoderImpl(row: row).decode(type: type)
+        try decode(type, from: [row])[0]
+    }
+
+    // Rows of one result, which share their columns: the names are looked up once
+    func decode<T: Decodable>(_ type: T.Type, from rows: [MySQLRow]) throws -> [T] {
+        guard let first = rows.first else { return [] }
+        let columnIndexes = Dictionary(first.columnDefinitions.enumerated().map { ($1.name, $0) }, uniquingKeysWith: { $1 })
+        return try rows.map {
+            try T(from: DecoderImpl(row: $0, columnIndexes: columnIndexes))
+        }
     }
 }
 
@@ -25,16 +34,13 @@ public struct MySQLDecoder {
 private struct DecoderImpl: Decoder {
 
     let row: MySQLRow
+    let columnIndexes: [String: Int]
 
     var codingPath: [CodingKey] = []
     var userInfo: [CodingUserInfoKey: Any] = [:]
 
-    func decode<T: Decodable>(type: T.Type) throws -> T {
-        try T(from: self)
-    }
-
     func container<Key>(keyedBy type: Key.Type) throws -> KeyedDecodingContainer<Key> where Key : CodingKey {
-        KeyedDecodingContainer(try KeyedContainer(impl: self))
+        KeyedDecodingContainer(KeyedContainer(impl: self))
     }
 
     func unkeyedContainer() throws -> UnkeyedDecodingContainer {
@@ -53,32 +59,19 @@ private struct KeyedContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
 
     var impl: DecoderImpl
     var codingPath: [CodingKey] { impl.codingPath }
-    var dict: [String: (def: MySQLProtocol.ColumnDefinition41, data: ByteBuffer?)]
-    var allKeys: [Key] { dict.keys.compactMap { Key(stringValue: $0) } }
-
-
-    init(impl: DecoderImpl) throws {
-        self.impl = impl
-        self.dict = [:]
-        if impl.row.columnDefinitions.count != impl.row.values.count {
-            throw notSupported()
-        }
-        for i in impl.row.columnDefinitions.indices {
-            let def = impl.row.columnDefinitions[i]
-            dict[def.name] = (def, impl.row.values[i])
-        }
-    }
+    var allKeys: [Key] { impl.columnIndexes.keys.compactMap { Key(stringValue: $0) } }
 
 
     private func getData(forKey key: Key) throws -> MySQLData {
-        guard let item = dict[key.stringValue] else {
+        guard let index = impl.columnIndexes[key.stringValue], impl.row.values.indices.contains(index) else {
             throw keyNotFound(key)
         }
-        return .init(type: item.def.columnType, format: impl.row.format, buffer: item.data, isUnsigned: item.def.flags.contains(.COLUMN_UNSIGNED))
+        let column = impl.row.columnDefinitions[index]
+        return .init(type: column.columnType, format: impl.row.format, buffer: impl.row.values[index], isUnsigned: column.flags.contains(.COLUMN_UNSIGNED))
     }
 
     func contains(_ key: Key) -> Bool {
-        dict[key.stringValue] != nil
+        impl.columnIndexes[key.stringValue] != nil
     }
 
     func decodeNil(forKey key: Key) throws -> Bool {
