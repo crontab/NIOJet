@@ -32,13 +32,20 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
 
     @discardableResult
     public func get(path: String, handler: @escaping @Sendable (_ request: HTTPRequest<Globals>) async throws -> Encodable) -> Self {
-        router.add(method: .GET, path: path, callback: handler)
+        router.add(method: .GET, path: path) { try await HTTPResponse(object: handler($0)) }
         return self
     }
 
 
     @discardableResult
     public func post<T: Decodable & Sendable>(path: String, type: T.Type, callback: @escaping @Sendable (_ request: HTTPRequest<Globals>, _ object: T) async throws -> Encodable) -> Self {
+        router.add(method: .POST, path: path) { try await HTTPResponse(object: callback($0, $0.jsonBody(type))) }
+        return self
+    }
+
+
+    @discardableResult
+    public func postStream<T: Decodable & Sendable>(path: String, type: T.Type, callback: @escaping @Sendable (_ request: HTTPRequest<Globals>, _ object: T) async throws -> HTTPResponse) -> Self {
         router.add(method: .POST, path: path) { try await callback($0, $0.jsonBody(type)) }
         return self
     }
@@ -46,21 +53,21 @@ public final class HTTPServer<Globals: HTTPServerGlobals> {
 
     @discardableResult
     public func put<T: Decodable & Sendable>(path: String, type: T.Type, callback: @escaping @Sendable (_ request: HTTPRequest<Globals>, _ object: T) async throws -> Encodable) -> Self {
-        router.add(method: .PUT, path: path) { try await callback($0, $0.jsonBody(type)) }
+        router.add(method: .PUT, path: path) { try await HTTPResponse(object: callback($0, $0.jsonBody(type))) }
         return self
     }
 
 
     @discardableResult
     public func patch<T: Decodable & Sendable>(path: String, type: T.Type, callback: @escaping @Sendable (_ request: HTTPRequest<Globals>, _ object: T) async throws -> Encodable) -> Self {
-        router.add(method: .PATCH, path: path) { try await callback($0, $0.jsonBody(type)) }
+        router.add(method: .PATCH, path: path) { try await HTTPResponse(object: callback($0, $0.jsonBody(type))) }
         return self
     }
 
 
     @discardableResult
     public func delete(path: String, handler: @escaping @Sendable (_ request: HTTPRequest<Globals>) async throws -> Encodable) -> Self {
-        router.add(method: .DELETE, path: path, callback: handler)
+        router.add(method: .DELETE, path: path) { try await HTTPResponse(object: handler($0)) }
         return self
     }
 

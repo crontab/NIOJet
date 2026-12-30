@@ -67,6 +67,9 @@ struct HTTPConnection<Globals: HTTPServerGlobals>: Sendable {
                     case .end:
                         guard let requestHead else { return }
                         let response = requestSize > globals.maxHTTPBody ? HTTPResponse(error: .payloadTooLarge()) : try await router.route(globals: globals, requestHead: requestHead, requestData: requestData)
+                        if let body = response.body {
+                            return await writeStream(response, body: body, version: requestHead.version)
+                        }
                         let isKeepAlive = requestHead.isKeepAlive && !connections.isShuttingDown
                         try await write(response, version: requestHead.version, isKeepAlive: isKeepAlive)
                         guard isKeepAlive else { return }
@@ -106,6 +109,25 @@ struct HTTPConnection<Globals: HTTPServerGlobals>: Sendable {
         }
         else {
             try await channel.writeAndFlush(HTTPServerResponsePart.end(nil))
+        }
+    }
+
+
+    // The connection closes after every stream. If that happens before the last chunk, the client knows that the stream was cut short
+    private func writeStream(_ response: HTTPResponse, body: HTTPResponse.Body, version: HTTPVersion) async {
+        var head = HTTPResponseHead(version: version, status: .init(statusCode: response.status), headers: response.headers)
+        head.headers.replaceOrAdd(name: "connection", value: "close")
+        do {
+            try await channel.writeAndFlush(HTTPServerResponsePart.head(head))
+            try await body {
+                try await channel.writeAndFlush(HTTPServerResponsePart.body(.byteBuffer($0)))
+            }
+            try await channel.writeAndFlush(HTTPServerResponsePart.end(nil))
+        }
+        catch {
+            if channel.isActive {
+                Log.error("Response cut short: \(error)")
+            }
         }
     }
 

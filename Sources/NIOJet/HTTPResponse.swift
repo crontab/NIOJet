@@ -13,13 +13,27 @@ import NIOFoundationCompat
 
 // MARK: - HTTPResponse
 
-struct HTTPResponse {
-    private let status: Int
+public struct HTTPResponse {
+    public typealias Body = (_ write: (ByteBuffer) async throws -> Void) async throws -> Void
+
+    let status: Int
+    let headers: HTTPHeaders
+    let body: Body?
     private let object: Encodable?
+
+
+    public init(status: Int = 200, headers: HTTPHeaders, body: @escaping Body) {
+        self.status = status
+        self.headers = headers
+        self.body = body
+        self.object = nil
+    }
 
 
     init<T: Encodable>(status: Int = 200, object: T?) {
         self.status = status
+        self.headers = [:]
+        self.body = nil
         self.object = object
     }
 

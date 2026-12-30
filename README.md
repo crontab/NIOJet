@@ -111,11 +111,37 @@ A path that starts with `/` is matched as is, while one that starts with `^` is 
 The connection pool is created in `Globals`, [like shown in the demo](Sources/NIOJetDemo/Globals.swift).
 
 
+## Streaming
+
+A handler can also send its response piece by piece, e.g. as server-sent events:
+
+```swift
+    .postStream(path: "/countdown", type: Int.self) { request, start in
+        HTTPResponse(headers: ["content-type": "text/event-stream"]) { write in
+            for number in stride(from: start, through: 0, by: -1) {
+                try await write(ByteBuffer(string: "data: \(number)\n\n"))
+                try await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+```
+
+The handler returns the headers and a closure that writes the response; each `write()` waits until its piece has been sent. An error thrown by the handler itself is sent to the client as usual, while an error inside the closure cuts the stream short, and the client can see that it isn't complete. If the client disconnects, the closure is cancelled, too.
+
+Behind nginx, streams need two settings, otherwise it holds the pieces back:
+
+- `proxy_http_version 1.1;` for the connection to NIOJet. This is the default only since nginx 1.29.7. Over HTTP/1.0, a stream that was cut short would also look complete to the client.
+- `http2 on;` for the connections from clients. Over HTTP/1.1, a stream that was cut short would also look complete to Apple's `URLSession`.
+
+For clients that don't support HTTP/2, add `proxy_buffering off;`.
+
+
 ## Main methods
 
 ### HTTPServer
 
 - `get()`, `post()`, `put()`, `patch()` and `delete()` add a route. A handler can return any `Encodable` object, which is sent to the client as JSON.
+- `postStream()` adds a POST route with a [streamed response](#streaming).
 - `run()` starts the server. When the process receives SIGTERM or SIGINT, the server stops accepting connections, finishes the requests in progress, calls `shutdown()` on your globals, and only then `run()` returns.
 
 To return an error, throw an `ErrorResponse` in your handler, e.g. `.notFound()`, `.unauthorized()` or `.conflict(message: "This name is taken")`. Any other error is logged, and the client gets a 500 response. If the client disconnects without waiting for the response, the handler's task is cancelled.

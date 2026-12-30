@@ -12,7 +12,7 @@ import NIOHTTP1
 
 struct HTTPRouter<Globals: HTTPServerGlobals>: Sendable {
 
-    typealias Callback = @Sendable (_ request: HTTPRequest<Globals>) async throws -> Encodable
+    typealias Callback = @Sendable (_ request: HTTPRequest<Globals>) async throws -> HTTPResponse
 
 
     mutating func add(method: HTTPMethod, path: String, callback: @escaping Callback) {
@@ -35,7 +35,7 @@ struct HTTPRouter<Globals: HTTPServerGlobals>: Sendable {
             }
             let (callback, matchGroups) = try match(method: requestHead.method, path: path)
             let request = HTTPRequest(globals: globals, requestHead: requestHead, requestData: requestData, requestPath: path, queryItems: queryItems, matchGroups: matchGroups)
-            return HTTPResponse(object: try await callback(request))
+            return try await callback(request)
         }
         // The connection closed while the handler was running: nobody to answer, nothing to report
         catch where Task.isCancelled {
