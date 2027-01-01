@@ -61,6 +61,13 @@ public struct ErrorResponse: Encodable, LocalizedError {
     public let message: String?
 
 
+    public init(status: Int, code: String, message: String? = nil) {
+        self.status = status
+        self.code = code
+        self.message = message
+    }
+
+
     public var errorDescription: String? {
         "\(message ?? "Error") (\(status) \(code))"
     }
